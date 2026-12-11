@@ -1,0 +1,66 @@
+import 'dotenv/config';
+import express from 'express';
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import authRoutes from './routes/auth.js';
+import dashboardRoutes from './routes/dashboard.js';
+import userRoutes from './routes/users.js';
+import accessRoutes from './routes/access.js';
+import companyRoutes from './routes/company.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+app.use(express.json({ limit: '1mb' }));
+
+const origins = (process.env.CORS_ORIGIN || '').split(',').map((s) => s.trim()).filter(Boolean);
+app.use((req, res, next) => {
+  const o = req.headers.origin;
+  if (o && origins.includes(o)) {
+    res.setHeader('Access-Control-Allow-Origin', o);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
+  }
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  next();
+});
+
+app.get('/api/health', (req, res) => res.json({ ok: true }));
+app.use('/api/auth', authRoutes);
+app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/users', userRoutes);
+app.use('/api/menu-access', accessRoutes);
+app.use('/api/company', companyRoutes);
+app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
+
+// React PWA build
+const dist = path.resolve(__dirname, '../../frontend/dist');
+if (fs.existsSync(dist)) {
+  app.use(express.static(dist, {
+    setHeaders(res, file) {
+      const name = path.basename(file);
+      if (name === 'sw.js' || name === 'index.html' || name.endsWith('.webmanifest') || name.startsWith('workbox-')) {
+        res.setHeader('Cache-Control', 'no-cache');
+      } else if (file.includes(`${path.sep}assets${path.sep}`)) {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      }
+    },
+  }));
+  app.get('*', (req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(path.join(dist, 'index.html'));
+  });
+}
+
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  console.error(err);
+  res.status(500).json({ error: 'Server error' });
+});
+
+const port = Number(process.env.PORT || 5220);
+const host = process.env.HOST || '127.0.0.1';
+app.listen(port, host, () => console.log(`Amman Bankers API on http://${host}:${port}`));

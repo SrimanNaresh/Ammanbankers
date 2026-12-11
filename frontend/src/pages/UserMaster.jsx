@@ -1,0 +1,126 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { api } from '../api.js';
+import { useAuth } from '../auth.jsx';
+import { toast } from '../toast.js';
+import Icon from '../components/Icon.jsx';
+import Modal from '../components/Modal.jsx';
+import PageHeader from '../components/PageHeader.jsx';
+
+const blank = { username: '', fullName: '', role: 'Staff', password: '', confirm: '', isActive: true };
+const when = (d) => (d ? new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Never');
+
+function UserForm({ initial, roles, onClose, onSaved, self }) {
+  const isNew = !initial.id;
+  const [f, setF] = useState({ ...blank, ...initial, password: '', confirm: '' });
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+
+  async function save(e) {
+    e.preventDefault();
+    if ((isNew || f.password) && f.password !== f.confirm) return setErr('Passwords do not match');
+    setBusy(true); setErr('');
+    try {
+      const body = { username: f.username.trim(), fullName: f.fullName, role: f.role, isActive: f.isActive, password: f.password || undefined };
+      if (isNew) await api('/users', { method: 'POST', body });
+      else await api(`/users/${f.id}`, { method: 'PUT', body });
+      toast(isNew ? `User ${body.username} created` : 'User updated');
+      onSaved();
+    } catch (x) { setErr(x.message); } finally { setBusy(false); }
+  }
+
+  return (
+    <Modal title={isNew ? 'Add user' : `Edit ${initial.username}`} onClose={onClose}
+      footer={<><button className="btn ghost-2" onClick={onClose}>Cancel</button><button className="btn" form="uf" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></>}>
+      <form id="uf" className="form two" onSubmit={save}>
+        <label>Username<input value={f.username} onChange={set('username')} disabled={!isNew} required autoFocus={isNew} autoComplete="off" placeholder="e.g. ravi" /></label>
+        <label>Full name<input value={f.fullName} onChange={set('fullName')} required autoFocus={!isNew} placeholder="e.g. Ravi Kumar" /></label>
+        <label>Role
+          <select value={f.role} onChange={set('role')} disabled={self}>
+            {roles.map((r) => <option key={r}>{r}</option>)}
+          </select>
+        </label>
+        <label className="check-row">
+          <input type="checkbox" checked={f.isActive} onChange={set('isActive')} disabled={self} /> Active (can sign in)
+        </label>
+        <label>{isNew ? 'Password' : 'New password'}
+          <input type="password" value={f.password} onChange={set('password')} autoComplete="new-password"
+                 required={isNew} minLength={6} placeholder={isNew ? 'At least 6 characters' : 'Leave blank to keep'} />
+        </label>
+        <label>Confirm password
+          <input type="password" value={f.confirm} onChange={set('confirm')} autoComplete="new-password" required={isNew || !!f.password} />
+        </label>
+        {f.role === 'Admin' && <p className="hint span2">Admins can open every screen. For other roles, choose screens in Menu Access.</p>}
+        {self && <p className="hint span2">You cannot change your own role or deactivate yourself.</p>}
+        {err && <div className="error span2">{err}</div>}
+      </form>
+    </Modal>
+  );
+}
+
+export default function UserMaster() {
+  const { can, user: me } = useAuth();
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [q, setQ] = useState('');
+  const [status, setStatus] = useState('all');
+  const [editing, setEditing] = useState(null);
+
+  const load = () => api('/users').then(setData).catch((e) => setError(e.message));
+  useEffect(() => { load(); }, []);
+
+  const users = useMemo(() => (data?.users || []).filter((u) =>
+    (status === 'all' || (status === 'active' ? u.isActive : !u.isActive))
+    && (u.username + ' ' + u.fullName + ' ' + u.role).toLowerCase().includes(q.trim().toLowerCase())), [data, q, status]);
+  const all = data?.users || [];
+
+  return (
+    <>
+      <PageHeader title="User Master" icon="userCog" subtitle="Create login accounts, set roles and reset passwords.">
+        {can('config.users', 'add') && <button className="btn light" onClick={() => setEditing({})}><Icon name="userPlus" size={16} /> Add User</button>}
+      </PageHeader>
+
+      <div className="stats three">
+        <div className="stat blue"><div><span>Total Users</span><strong>{data ? all.length : '…'}</strong></div><div className="stat-ic"><Icon name="users" /></div></div>
+        <div className="stat green"><div><span>Active</span><strong>{data ? all.filter((u) => u.isActive).length : '…'}</strong></div><div className="stat-ic"><Icon name="check" /></div></div>
+        <div className="stat amber"><div><span>Admins</span><strong>{data ? all.filter((u) => u.role === 'Admin').length : '…'}</strong></div><div className="stat-ic"><Icon name="shield" /></div></div>
+      </div>
+
+      <div className="panel">
+        <div className="toolbar">
+          <div className="qa-search grow"><Icon name="search" size={16} /><input placeholder="Search by username, name or role..." value={q} onChange={(e) => setQ(e.target.value)} /></div>
+          <div className="seg">
+            {['all', 'active', 'inactive'].map((s) => <button key={s} className={status === s ? 'on' : ''} onClick={() => setStatus(s)}>{s[0].toUpperCase() + s.slice(1)}</button>)}
+          </div>
+        </div>
+        {error && <div className="error">{error}</div>}
+        <div className="table-wrap">
+          <table className="grid">
+            <thead><tr><th>Username</th><th>Full Name</th><th>Role</th><th>Status</th><th>Last Login</th><th className="r">Actions</th></tr></thead>
+            <tbody>
+              {users.map((u) => (
+                <tr key={u.id}>
+                  <td><span className="cell-user"><span className="avatar sm">{u.username[0].toUpperCase()}</span>{u.username}{u.id === me?.id && <em className="you">you</em>}</span></td>
+                  <td>{u.fullName}</td>
+                  <td><span className={`pill role-${u.role.toLowerCase()}`}>{u.role}</span></td>
+                  <td><span className={`pill ${u.isActive ? 'open' : 'closed'}`}>{u.isActive ? 'Active' : 'Inactive'}</span></td>
+                  <td className="muted-cell">{when(u.lastLoginAt)}</td>
+                  <td className="r actions">
+                    {can('config.access') && u.role !== 'Admin' && <Link className="btn sm ghost-2" to={`/config/menu-access?user=${u.id}`}>Access</Link>}
+                    {can('config.users', 'edit') && <button className="btn sm" onClick={() => setEditing(u)}>Edit</button>}
+                  </td>
+                </tr>
+              ))}
+              {data && users.length === 0 && <tr><td colSpan={6} className="empty-row">No users match.</td></tr>}
+              {!data && !error && <tr><td colSpan={6} className="empty-row">Loading…</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {editing && <UserForm initial={editing} roles={data?.roles || ['Admin', 'Manager', 'Staff']} self={editing.id === me?.id}
+                            onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
+    </>
+  );
+}
