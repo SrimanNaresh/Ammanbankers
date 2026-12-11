@@ -2,8 +2,8 @@
 export const MENU = [
   { label: 'Dashboard', icon: 'grid', key: 'dashboard', to: '/' },
   { label: 'Customers', icon: 'userPlus', items: [
-    { key: 'customers.register', label: 'Customer Registration' },
-    { key: 'customers.list', label: 'Customer List' },
+    { key: 'customers.register', label: 'Customer Registration', to: '/customers/new' },
+    { key: 'customers.list', label: 'Customer List', to: '/customers' },
   ] },
   { label: 'Loans', icon: 'gem', items: [
     { key: 'loans.new', label: 'New Jewel Loan' },

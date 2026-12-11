@@ -5,6 +5,8 @@ import Dashboard from './pages/Dashboard.jsx';
 import UserMaster from './pages/UserMaster.jsx';
 import MenuAccess from './pages/MenuAccess.jsx';
 import CompanyMaster from './pages/CompanyMaster.jsx';
+import CustomerList from './pages/CustomerList.jsx';
+import CustomerForm from './pages/CustomerForm.jsx';
 import Layout from './components/Layout.jsx';
 import PwaPrompt from './components/PwaPrompt.jsx';
 import Icon from './components/Icon.jsx';
@@ -34,6 +36,9 @@ export default function App() {
         <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
         <Route element={<Private />}>
           <Route path="/" element={<Guard k="dashboard"><Dashboard /></Guard>} />
+          <Route path="/customers" element={<Guard k="customers.list"><CustomerList /></Guard>} />
+          <Route path="/customers/new" element={<Guard k="customers.register"><CustomerForm /></Guard>} />
+          <Route path="/customers/:id/edit" element={<Guard k="customers.list"><CustomerForm /></Guard>} />
           <Route path="/config/users" element={<Guard k="config.users"><UserMaster /></Guard>} />
           <Route path="/config/menu-access" element={<Guard k="config.access"><MenuAccess /></Guard>} />
           <Route path="/config/company" element={<Guard k="config.company"><CompanyMaster /></Guard>} />

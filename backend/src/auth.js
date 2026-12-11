@@ -31,8 +31,10 @@ export async function loadPermissions(userId, role) {
     { view: r.CanView, add: r.CanAdd, edit: r.CanEdit, delete: r.CanDelete }]));
 }
 
-// Checks the user's current rights in the database (not the token), so changes apply at once
+// Checks the user's current rights in the database (not the token), so changes apply at once.
+// key may be an array: any one of them is enough.
 export function requirePerm(key, action = 'view') {
+  const keys = Array.isArray(key) ? key : [key];
   return async (req, res, next) => {
     try {
       const pool = await getPool();
@@ -41,7 +43,7 @@ export function requirePerm(key, action = 'view') {
       const u = recordset[0];
       if (!u || !u.IsActive) return res.status(401).json({ error: 'Account disabled, please sign in again' });
       const perms = await loadPermissions(req.user.id, u.Role);
-      if (perms === '*' || perms[key]?.[action]) return next();
+      if (perms === '*' || keys.some((k) => perms[k]?.[action])) return next();
       res.status(403).json({ error: 'You do not have permission for this action' });
     } catch (e) { next(e); }
   };

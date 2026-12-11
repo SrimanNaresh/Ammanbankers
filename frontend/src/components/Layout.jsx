@@ -135,7 +135,7 @@ export default function Layout({ children }) {
                 {m.items && isOpen && (
                   <div className="sub">
                     {m.items.map((i) => (i.to
-                      ? <NavLink key={i.key} to={i.to} className="sub-item live">{i.label}</NavLink>
+                      ? <NavLink key={i.key} to={i.to} end className="sub-item live">{i.label}</NavLink>
                       : <span key={i.key} className="sub-item soon" title="Coming soon">{i.label}</span>))}
                   </div>
                 )}

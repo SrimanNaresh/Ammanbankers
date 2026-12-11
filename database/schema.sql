@@ -74,3 +74,25 @@ CREATE TABLE dbo.Company (
   Logo        NVARCHAR(MAX) NULL,
   UpdatedAt   DATETIME2     NOT NULL DEFAULT SYSUTCDATETIME()
 );
+
+-- Customers: KYC and contact fields (added on top of the base table)
+IF COL_LENGTH('dbo.Customers', 'CustomerCode') IS NULL
+  ALTER TABLE dbo.Customers ADD CustomerCode AS ('C' + RIGHT('00000' + CAST(CustomerId AS VARCHAR(10)), 5)) PERSISTED;
+IF COL_LENGTH('dbo.Customers', 'RelationType') IS NULL ALTER TABLE dbo.Customers ADD RelationType NVARCHAR(5) NULL;
+IF COL_LENGTH('dbo.Customers', 'RelationName') IS NULL ALTER TABLE dbo.Customers ADD RelationName NVARCHAR(100) NULL;
+IF COL_LENGTH('dbo.Customers', 'Gender') IS NULL ALTER TABLE dbo.Customers ADD Gender NVARCHAR(10) NULL;
+IF COL_LENGTH('dbo.Customers', 'DateOfBirth') IS NULL ALTER TABLE dbo.Customers ADD DateOfBirth DATE NULL;
+IF COL_LENGTH('dbo.Customers', 'AltMobile') IS NULL ALTER TABLE dbo.Customers ADD AltMobile NVARCHAR(15) NULL;
+IF COL_LENGTH('dbo.Customers', 'Email') IS NULL ALTER TABLE dbo.Customers ADD Email NVARCHAR(120) NULL;
+IF COL_LENGTH('dbo.Customers', 'City') IS NULL ALTER TABLE dbo.Customers ADD City NVARCHAR(80) NULL;
+IF COL_LENGTH('dbo.Customers', 'Pincode') IS NULL ALTER TABLE dbo.Customers ADD Pincode NVARCHAR(10) NULL;
+IF COL_LENGTH('dbo.Customers', 'IdProofType') IS NULL ALTER TABLE dbo.Customers ADD IdProofType NVARCHAR(30) NULL;
+IF COL_LENGTH('dbo.Customers', 'IdProofNo') IS NULL ALTER TABLE dbo.Customers ADD IdProofNo NVARCHAR(30) NULL;
+IF COL_LENGTH('dbo.Customers', 'NomineeName') IS NULL ALTER TABLE dbo.Customers ADD NomineeName NVARCHAR(100) NULL;
+IF COL_LENGTH('dbo.Customers', 'NomineeRelation') IS NULL ALTER TABLE dbo.Customers ADD NomineeRelation NVARCHAR(30) NULL;
+IF COL_LENGTH('dbo.Customers', 'Photo') IS NULL ALTER TABLE dbo.Customers ADD Photo NVARCHAR(MAX) NULL;
+IF COL_LENGTH('dbo.Customers', 'Remarks') IS NULL ALTER TABLE dbo.Customers ADD Remarks NVARCHAR(250) NULL;
+IF COL_LENGTH('dbo.Customers', 'CreatedBy') IS NULL ALTER TABLE dbo.Customers ADD CreatedBy INT NULL;
+IF COL_LENGTH('dbo.Customers', 'UpdatedAt') IS NULL ALTER TABLE dbo.Customers ADD UpdatedAt DATETIME2 NULL;
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Customers_Mobile')
+  CREATE INDEX IX_Customers_Mobile ON dbo.Customers (Mobile);

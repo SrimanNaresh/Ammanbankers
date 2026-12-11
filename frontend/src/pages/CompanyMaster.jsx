@@ -3,31 +3,14 @@ import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { refreshBrand } from '../brand.js';
 import { toast } from '../toast.js';
+import { resizeImage } from '../image.js';
 import Icon from '../components/Icon.jsx';
 import PageHeader from '../components/PageHeader.jsx';
 
 const EMPTY = { companyName: '', tagline: '', address: '', city: '', state: 'Tamil Nadu', pincode: '', phone: '', mobile: '',
   email: '', website: '', gstin: '', licenseNo: '', logo: '' };
 
-// Shrinks an uploaded image to at most 256px and returns a data URL
-function toLogo(file) {
-  return new Promise((resolve, reject) => {
-    if (file.type === 'image/svg+xml') {
-      const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(file); return;
-    }
-    const img = new Image();
-    img.onload = () => {
-      const s = Math.min(1, 256 / Math.max(img.width, img.height));
-      const c = document.createElement('canvas');
-      c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(img.src);
-      resolve(c.toDataURL('image/png'));
-    };
-    img.onerror = () => reject(new Error('That file is not an image'));
-    img.src = URL.createObjectURL(file);
-  });
-}
+const toLogo = (file) => resizeImage(file, 256, 'image/png');
 
 export default function CompanyMaster() {
   const { can } = useAuth();

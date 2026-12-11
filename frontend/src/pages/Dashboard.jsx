@@ -12,7 +12,7 @@ const QUICK = [
   { title: 'User Master', sub: 'Manage login accounts', icon: 'userCog', color: 'slate', to: '/config/users', key: 'config.users' },
   { title: 'Menu Access', sub: 'Grant screen permissions', icon: 'shield', color: 'amber', to: '/config/menu-access', key: 'config.access' },
   { title: 'Company Master', sub: 'Branding and contact details', icon: 'building', color: 'teal', to: '/config/company', key: 'config.company' },
-  { title: 'Customer List', sub: 'All registered customers', icon: 'users', color: 'blue' },
+  { title: 'Customer List', sub: 'All registered customers', icon: 'users', color: 'blue', to: '/customers', key: 'customers.list' },
   { title: 'New Jewel Loan', sub: 'Pledge gold and disburse', icon: 'gem', color: 'green' },
   { title: 'Collection Month Wise', sub: 'Collection reports', icon: 'rupee', color: 'red' },
 ];

@@ -8,6 +8,7 @@ import dashboardRoutes from './routes/dashboard.js';
 import userRoutes from './routes/users.js';
 import accessRoutes from './routes/access.js';
 import companyRoutes from './routes/company.js';
+import customerRoutes from './routes/customers.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -34,6 +35,7 @@ app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/menu-access', accessRoutes);
 app.use('/api/company', companyRoutes);
+app.use('/api/customers', customerRoutes);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
 // React PWA build
