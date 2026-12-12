@@ -52,15 +52,6 @@ export default function MobileMenu({ menu, userName }) {
             </div>
           </div>
 
-          {!g && (
-            <div className="mm-filter">
-              <Icon name="search" size={17} />
-              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search menu...')}
-                     aria-label={t('Search menu...')} enterKeyHint="go"
-                     onKeyDown={(e) => { if (e.key === 'Enter' && found[0]?.to) nav(found[0].to); }} />
-              {q && <button type="button" className="mm-filter-x" aria-label={t('Clear')} onClick={() => setQ('')}><Icon name="x" size={16} /></button>}
-            </div>
-          )}
 
           <div className="mm-list">
             {!g && term && found.map((i) => (i.to ? (
@@ -106,6 +97,16 @@ export default function MobileMenu({ menu, userName }) {
 
             {!g && menu.length === 0 && <p className="mm-empty">{t('No access')}</p>}
           </div>
+
+          {!g && (
+            <div className="mm-filter">
+              <Icon name="search" size={17} />
+              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search menu...')}
+                     aria-label={t('Search menu...')} enterKeyHint="go"
+                     onKeyDown={(e) => { if (e.key === 'Enter' && found[0]?.to) nav(found[0].to); }} />
+              {q && <button type="button" className="mm-filter-x" aria-label={t('Clear')} onClick={() => setQ('')}><Icon name="x" size={16} /></button>}
+            </div>
+          )}
         </div>
       )}
 

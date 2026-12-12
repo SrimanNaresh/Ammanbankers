@@ -846,3 +846,5 @@ table.grid tbody tr:hover { background: #fafbff; }
 .mm-filter input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; font-size: 16px; color: var(--text, #0f172a); }
 .mm-filter input::-webkit-search-cancel-button { display: none; }
 .mm-filter-x { border: 0; background: #e2e8f0; color: #475569; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; }
+.mm-filter { margin: 0 12px 12px; }
+.mm-card .mm-list { flex: 1; min-height: 0; }
