@@ -115,4 +115,6 @@ CREATE TABLE dbo.LoanItems (
   Description NVARCHAR(150) NOT NULL,
   Qty         INT           NOT NULL DEFAULT 1
 );
+-- Weight (grams, incl. deduction) of each pledged article
+IF COL_LENGTH('dbo.LoanItems', 'Weight') IS NULL ALTER TABLE dbo.LoanItems ADD Weight DECIMAL(10,3) NULL;
 

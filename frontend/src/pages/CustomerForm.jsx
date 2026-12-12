@@ -21,7 +21,7 @@ const MAX_DOCS = 3;
 const OCR_LABEL = { customerName: 'Customer name', gender: 'Gender', dateOfBirth: 'Date of birth', relationName: 'Father / Husband name',
   address: 'Address', city: 'City / Village', pincode: 'Pincode', idProofNo: 'ID proof number' };
 const digits = (v, n) => v.replace(/\D/g, '').slice(0, n);
-const SECTIONS = ['personal', 'contact', 'kyc'];
+const SECTIONS = ['docs', 'personal', 'contact', 'kyc'];
 
 // One tab's content; stays mounted while hidden so values and validation still work
 function Section({ id, open, children }) {
@@ -39,9 +39,10 @@ export default function CustomerForm() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const photoRef = useRef(null);
-  const [sec, setSec] = useState('personal');
+  const [sec, setSec] = useState('docs');
   const [view, setView] = useState(null); // index of the ID proof photo being viewed
   const camRef = useRef(null);
+  const invalidSeen = useRef(false);
   const [ocr, setOcr] = useState(null); // reading text from the ID proof photos
   const fRef = useRef(f);
   fRef.current = f;
@@ -119,7 +120,7 @@ export default function CustomerForm() {
         const r = await api('/customers', { method: 'POST', body });
         toast(t('Customer {code} registered', { code: r.code }));
         if (r.warning) toast(t(r.warning), 'error');
-        if (another) { setF(EMPTY); setOcr(null); setSec('personal'); window.scrollTo(0, 0); setTimeout(() => firstRef.current?.focus(), 0); } else nav('/customers');
+        if (another) { setF(EMPTY); setOcr(null); setSec('docs'); window.scrollTo(0, 0); setTimeout(() => firstRef.current?.focus(), 0); } else nav('/customers');
       } else {
         const r = await api(`/customers/${id}`, { method: 'PUT', body });
         toast(t('Customer updated'));
@@ -139,6 +140,7 @@ export default function CustomerForm() {
   if (!f) return (<><PageHeader title={title} icon="userPlus" /><div className="panel"><p className="panel-note">{error || t('Loading…')}</p></div></>);
   const idx = SECTIONS.indexOf(sec);
   const tabs = [
+    { id: 'docs', title: t('ID proof photos'), sub: t('Scan the card to fill details'), icon: 'camera', done: f.documents.length > 0 },
     { id: 'personal', title: t('Personal details'), sub: t('Name, family & occupation'), icon: 'users', done: !!f.customerName.trim() },
     { id: 'contact', title: t('Contact & Address'), sub: t('Mobile, email & address'), icon: 'phone', done: /^[6-9]\d{9}$/.test(f.mobile) },
     { id: 'kyc', title: t('KYC & Nominee'), sub: t('ID proof & nominee'), icon: 'idCard', done: !!(f.idProofType && f.idProofNo) },
@@ -153,7 +155,11 @@ export default function CustomerForm() {
     setTimeout(() => document.getElementById(`tabbtn-${next}`)?.focus(), 0);
   };
   // A required field inside a closed tab: open that tab, then let the browser show its message
+  // The browser fires "invalid" for every empty required field; open the tab of the first one only
   const onInvalid = (e) => {
+    if (invalidSeen.current) return;
+    invalidSeen.current = true;
+    setTimeout(() => { invalidSeen.current = false; }, 300);
     const id = e.target.closest('[data-sec]')?.dataset.sec;
     if (id && id !== sec) { setSec(id); setTimeout(() => e.target.reportValidity(), 50); }
   };
@@ -183,6 +189,45 @@ export default function CustomerForm() {
             <i style={{ width: `${(doneCount / tabs.length) * 100}%` }} />
           </div>
 
+        <Section id="docs" open={sec === 'docs'}>
+          <div className="doc-section field">
+            <span className="field-label doc-head">{t('ID proof photos')} <span className="muted-cell">({f.documents.length}/{MAX_DOCS})</span>
+              {!isNew && f.hasIdPdf && <button type="button" className="pdf-link" onClick={() => openFile(`/customers/${id}/id-proof.pdf`).catch((x) => setError(x.message))}>
+                <Icon name="file" size={14} /> {t('View saved PDF')}</button>}
+            </span>
+            <div className="doc-grid">
+              {f.documents.map((d, i) => (
+                <div className="doc-tile" key={i}>
+                  <button type="button" className="doc-img" onClick={() => setView(i)} aria-label={t('View photo {n}', { n: i + 1 })}><img src={d} alt="" /></button>
+                  <span className="doc-n">{i + 1}</span>
+                  <button type="button" className="doc-x" onClick={() => removeDoc(i)} aria-label={t('Remove photo {n}', { n: i + 1 })}><Icon name="x" size={14} /></button>
+                </div>
+              ))}
+              {f.documents.length < MAX_DOCS && (
+                <div className="doc-add">
+                  <button type="button" className="doc-cam" onClick={() => camRef.current.click()}><Icon name="camera" size={22} /><span>{t('Take photo')}</span></button>
+                  <button type="button" className="doc-up" onClick={() => docRef.current.click()}><Icon name="upload" size={14} /> {t('Upload')}</button>
+                </div>
+              )}
+            </div>
+            <small className="muted-cell">{t('Front and back of the ID proof. Up to {n} photos.', { n: MAX_DOCS })} {f.documents.length > 0 && t('They are saved on the server as one PDF.')}</small>
+            {f.documents.length > 0 && (
+              <div className={`ocr-strip ${ocr?.error ? 'err' : ocr?.filled?.length ? 'ok' : ocr && !ocr.busy ? 'warn' : ''}`} aria-live="polite">
+                <Icon name={ocr?.filled?.length ? 'check' : 'idCard'} size={18} />
+                <div className="ocr-txt">
+                  {ocr?.busy ? <><strong>{t('Reading details from the photos…')} {ocr.pct}%</strong><span className="ocr-bar"><i style={{ width: `${ocr.pct}%` }} /></span></>
+                    : ocr?.error ? <><strong>{t('Could not read the photos')}</strong><small>{t('Check the internet connection (needed the first time) and try again, or type the details.')}</small></>
+                    : ocr?.filled?.length ? <><strong>{t('Filled from {doc}', { doc: t(ocr.type || 'ID proof') })}: {ocr.filled.map((k) => t(OCR_LABEL[k])).join(', ')}</strong><small>{t('Please check every filled value against the card before saving.')}</small></>
+                    : ocr ? <><strong>{ocr.found ? t('No empty fields to fill') : t('No details could be read')}</strong><small>{ocr.found ? t('The form already has these details.') : t('Use a clear, straight photo in good light, or type the details.')}</small></>
+                    : <><strong>{t('Read details from the photos')}</strong><small>{t('Fills name, date of birth, gender, address and ID number from the card.')}</small></>}
+                </div>
+                {!ocr?.busy && <button type="button" className="btn sm ocr-btn" onClick={() => readDocs(f.documents)}>{ocr ? t('Read again') : t('Read details')}</button>}
+              </div>
+            )}
+            <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={onDocs} />
+            <input ref={docRef} type="file" accept="image/*" multiple hidden onChange={onDocs} />
+          </div>
+        </Section>
         <Section id="personal" open={sec === 'personal'}>
           <div className="cust-top">
             <div className="form cust-grid grow">
@@ -231,43 +276,6 @@ export default function CustomerForm() {
             <label>{t('Nominee relation')}
               <select value={f.nomineeRelation} onChange={set('nomineeRelation')}><option value="">—</option>{NOMINEE_REL.map((g) => <option key={g} value={g}>{t(g)}</option>)}</select>
             </label>
-            <div className="span3 field">
-              <span className="field-label doc-head">{t('ID proof photos')} <span className="muted-cell">({f.documents.length}/{MAX_DOCS})</span>
-                {!isNew && f.hasIdPdf && <button type="button" className="pdf-link" onClick={() => openFile(`/customers/${id}/id-proof.pdf`).catch((x) => setError(x.message))}>
-                  <Icon name="file" size={14} /> {t('View saved PDF')}</button>}
-              </span>
-              <div className="doc-grid">
-                {f.documents.map((d, i) => (
-                  <div className="doc-tile" key={i}>
-                    <button type="button" className="doc-img" onClick={() => setView(i)} aria-label={t('View photo {n}', { n: i + 1 })}><img src={d} alt="" /></button>
-                    <span className="doc-n">{i + 1}</span>
-                    <button type="button" className="doc-x" onClick={() => removeDoc(i)} aria-label={t('Remove photo {n}', { n: i + 1 })}><Icon name="x" size={14} /></button>
-                  </div>
-                ))}
-                {f.documents.length < MAX_DOCS && (
-                  <div className="doc-add">
-                    <button type="button" className="doc-cam" onClick={() => camRef.current.click()}><Icon name="camera" size={22} /><span>{t('Take photo')}</span></button>
-                    <button type="button" className="doc-up" onClick={() => docRef.current.click()}><Icon name="upload" size={14} /> {t('Upload')}</button>
-                  </div>
-                )}
-              </div>
-              <small className="muted-cell">{t('Front and back of the ID proof. Up to {n} photos.', { n: MAX_DOCS })} {f.documents.length > 0 && t('They are saved on the server as one PDF.')}</small>
-              {f.documents.length > 0 && (
-                <div className={`ocr-strip ${ocr?.error ? 'err' : ocr?.filled?.length ? 'ok' : ocr && !ocr.busy ? 'warn' : ''}`} aria-live="polite">
-                  <Icon name={ocr?.filled?.length ? 'check' : 'idCard'} size={18} />
-                  <div className="ocr-txt">
-                    {ocr?.busy ? <><strong>{t('Reading details from the photos…')} {ocr.pct}%</strong><span className="ocr-bar"><i style={{ width: `${ocr.pct}%` }} /></span></>
-                      : ocr?.error ? <><strong>{t('Could not read the photos')}</strong><small>{t('Check the internet connection (needed the first time) and try again, or type the details.')}</small></>
-                      : ocr?.filled?.length ? <><strong>{t('Filled from {doc}', { doc: t(ocr.type || 'ID proof') })}: {ocr.filled.map((k) => t(OCR_LABEL[k])).join(', ')}</strong><small>{t('Please check every filled value against the card before saving.')}</small></>
-                      : ocr ? <><strong>{ocr.found ? t('No empty fields to fill') : t('No details could be read')}</strong><small>{ocr.found ? t('The form already has these details.') : t('Use a clear, straight photo in good light, or type the details.')}</small></>
-                      : <><strong>{t('Read details from the photos')}</strong><small>{t('Fills name, date of birth, gender, address and ID number from the card.')}</small></>}
-                  </div>
-                  {!ocr?.busy && <button type="button" className="btn sm ocr-btn" onClick={() => readDocs(f.documents)}>{ocr ? t('Read again') : t('Read details')}</button>}
-                </div>
-              )}
-              <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={onDocs} />
-              <input ref={docRef} type="file" accept="image/*" multiple hidden onChange={onDocs} />
-            </div>
             <label className="span3">{t('Remarks')}<input value={f.remarks} onChange={set('remarks')} maxLength={250} /></label>
             {!isNew && <label className="check-row"><input type="checkbox" checked={f.isActive} onChange={set('isActive')} /> {t('Active customer')}</label>}
           </div>

@@ -20,6 +20,15 @@ r.get('/brand', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// Letterhead for printed receipts: any signed-in user (no Company Master permission needed)
+r.get('/letterhead', requireAuth, async (req, res, next) => {
+  try {
+    const pool = await getPool();
+    res.setHeader('Cache-Control', 'private, no-cache');
+    res.json({ company: (await pool.request().query(SELECT)).recordset[0] || null });
+  } catch (e) { next(e); }
+});
+
 r.get('/', requireAuth, requirePerm('config.company'), async (req, res, next) => {
   try {
     const pool = await getPool();

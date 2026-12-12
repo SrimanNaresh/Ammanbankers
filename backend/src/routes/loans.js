@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import { getPool, sql } from '../db.js';
 import { requireAuth, requirePerm } from '../auth.js';
+import { loadKyc } from '../kyc.js';
+import { saveLoanPhotos, findLoanPhoto, isArticlePhoto, MAX_LOAN_PHOTOS } from '../loanPhotos.js';
+import { loadArticles, addArticle, renameArticle, deleteArticle, cleanName, ArticleError } from '../articles.js';
 
 const r = Router();
 r.use(requireAuth);
@@ -8,6 +11,31 @@ r.use(requireAuth);
 const num = (v) => (v === undefined || v === null || v === '' ? null : Number(v));
 const clean = (v, len) => (v == null ? null : String(v).trim().slice(0, len) || null);
 const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !Number.isNaN(new Date(v).getTime());
+
+// Article names for the loan form: GET list, POST {name} add, PUT {from, name} rename, DELETE {name} remove
+const articleReply = (res, next) => (e) => (e instanceof ArticleError ? res.status(e.status).json({ error: e.message }) : next(e));
+r.get('/articles', requirePerm('loans.new'), (req, res, next) => {
+  loadArticles().then((articles) => res.json({ articles }), next);
+});
+r.post('/articles', requirePerm('loans.new', 'add'), (req, res, next) => {
+  addArticle(cleanName(req.body?.name)).then((articles) => res.json({ articles }), articleReply(res, next));
+});
+r.put('/articles', requirePerm('loans.new', 'edit'), (req, res, next) => {
+  renameArticle(cleanName(req.body?.from), cleanName(req.body?.name)).then((articles) => res.json({ articles }), articleReply(res, next));
+});
+r.delete('/articles', requirePerm('loans.new', 'delete'), (req, res, next) => {
+  deleteArticle(cleanName(req.body?.name)).then((articles) => res.json({ articles }), articleReply(res, next));
+});
+
+// GET /api/loans/:id/photos/:n -> photo of article line n
+r.get('/:id(\\d+)/photos/:n(\\d+)', requirePerm(['loans.new', 'loans.list']), async (req, res, next) => {
+  try {
+    const file = await findLoanPhoto(req.params.id, req.params.n);
+    if (!file) return res.status(404).json({ error: 'Photo not found' });
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.sendFile(file);
+  } catch (e) { next(e); }
+});
 
 // GET /api/loans/next-no -> suggested next pledge receipt number
 r.get('/next-no', requirePerm('loans.new'), async (req, res, next) => {
@@ -35,6 +63,37 @@ r.get('/customers', requirePerm('loans.new'), async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// GET /api/loans/customers/:id -> full details of the chosen pledger (address, ID proof, nominee, photos)
+r.get('/customers/:id(\\d+)', requirePerm('loans.new'), async (req, res, next) => {
+  try {
+    const pool = await getPool();
+    const { recordset } = await pool.request().input('id', sql.Int, Number(req.params.id)).query(`
+      SELECT c.CustomerId AS id, c.CustomerCode AS code, c.CustomerName AS customerName, c.RelationType AS relationType,
+             c.RelationName AS relationName, c.Gender AS gender, c.DateOfBirth AS dateOfBirth, c.Mobile AS mobile,
+             c.AltMobile AS altMobile, c.Email AS email, c.Address AS address, c.City AS city, c.Pincode AS pincode,
+             c.IdProofType AS idProofType, c.IdProofNo AS idProofNo, c.Occupation AS occupation,
+             c.NomineeName AS nomineeName, c.NomineeRelation AS nomineeRelation, c.Photo AS photo, c.IsActive AS isActive,
+             c.AnnualIncome AS annualIncome, c.Remarks AS remarks, c.CreatedAt AS createdAt,
+             (SELECT COUNT(*) FROM dbo.Loans l WHERE l.CustomerId = c.CustomerId) AS loanCount,
+             (SELECT COUNT(*) FROM dbo.Loans l WHERE l.CustomerId = c.CustomerId AND l.Status = 'Open') AS openLoans,
+             (SELECT ISNULL(SUM(l.Principal), 0) FROM dbo.Loans l WHERE l.CustomerId = c.CustomerId AND l.Status = 'Open') AS openPrincipal
+      FROM dbo.Customers c WHERE c.CustomerId = @id`);
+    if (!recordset[0]) return res.status(404).json({ error: 'Customer not found' });
+    const kyc = await loadKyc(recordset[0].id).catch(() => ({ documents: [] }));
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json({ customer: { ...recordset[0], documents: kyc.documents || [] } });
+  } catch (e) { next(e); }
+});
+
+// LoanItems.Weight is added by database/schema.sql; until it is there, loans save without per-article weights
+let itemWeightCol = null;
+async function hasItemWeight(pool) {
+  if (itemWeightCol === true) return true;
+  const { recordset } = await pool.request().query("SELECT COL_LENGTH('dbo.LoanItems', 'Weight') AS len");
+  itemWeightCol = recordset[0].len != null;
+  return itemWeightCol;
+}
+
 function validate(b) {
   const loanNo = clean(b.loanNo, 20);
   if (!loanNo) return { error: 'Loan number is required' };
@@ -45,12 +104,19 @@ function validate(b) {
   if (!(principal > 0) || principal >= 1e12) return { error: 'Enter the loan amount' };
   const interestRate = num(b.interestRate) ?? 0;
   if (!(interestRate >= 0 && interestRate < 100)) return { error: 'Interest rate looks wrong' };
-  const grossWeight = num(b.grossWeight);
+  // Total weight: the sum of the articles' weights when every article has one, else the total sent
+  const rawItems = (Array.isArray(b.items) ? b.items : []).filter((i) => clean(i.description, 150));
+  const itemsWeight = rawItems.length && rawItems.every((i) => num(i.weight) > 0)
+    ? Math.round(rawItems.reduce((s, i) => s + num(i.weight), 0) * 1000) / 1000 : null;
+  const grossWeight = itemsWeight ?? num(b.grossWeight);
   if (!(grossWeight > 0) || grossWeight >= 1e6) return { error: 'Enter the weight of the articles' };
   const items = (Array.isArray(b.items) ? b.items : [])
-    .map((i) => ({ description: clean(i.description, 150), qty: Math.trunc(num(i.qty) ?? 1) }))
+    .map((i) => ({ description: clean(i.description, 150), qty: Math.trunc(num(i.qty) ?? 1), weight: num(i.weight), photo: i.photo || null }))
     .filter((i) => i.description);
   if (!items.length) return { error: 'Add at least one pledged article' };
+  if (items.some((i) => i.weight !== null && !(i.weight >= 0 && i.weight < 1e6))) return { error: 'Article weight looks wrong' };
+  if (items.some((i) => i.photo && !isArticlePhoto(i.photo))) return { error: 'Article photo must be a JPG or PNG image' };
+  if (items.filter((i) => i.photo).length > MAX_LOAN_PHOTOS) return { error: `At most ${MAX_LOAN_PHOTOS} article photos per loan` };
   if (items.some((i) => !(i.qty >= 1 && i.qty < 1000))) return { error: 'Article quantity must be 1 or more' };
   const itemCount = Math.trunc(num(b.itemCount) ?? items.reduce((s, i) => s + i.qty, 0));
   if (!(itemCount >= 1 && itemCount < 10000)) return { error: 'Number of articles looks wrong' };
@@ -95,13 +161,24 @@ r.post('/', requirePerm('loans.new', 'add'), async (req, res, next) => {
               VALUES (@LoanNo, @CustomerId, @Principal, @InterestRate, @LoanDate, @DueDate, 'Open', @Remarks,
                 @GrossWeight, @ItemCount, @ApproxValue, @RedeemMonths, @CreatedBy)`);
     const loanId = recordset[0].id;
+    const withWeight = await hasItemWeight(pool);
     for (const [i, it] of x.items.entries()) {
       await new sql.Request(tx).input('LoanId', sql.Int, loanId).input('SortOrder', sql.Int, i + 1)
         .input('Description', sql.NVarChar(150), it.description).input('Qty', sql.Int, it.qty)
-        .query('INSERT INTO dbo.LoanItems (LoanId, SortOrder, Description, Qty) VALUES (@LoanId, @SortOrder, @Description, @Qty)');
+        .input('Weight', sql.Decimal(10, 3), it.weight)
+        .query(withWeight
+          ? 'INSERT INTO dbo.LoanItems (LoanId, SortOrder, Description, Qty, Weight) VALUES (@LoanId, @SortOrder, @Description, @Qty, @Weight)'
+          : 'INSERT INTO dbo.LoanItems (LoanId, SortOrder, Description, Qty) VALUES (@LoanId, @SortOrder, @Description, @Qty)');
     }
     await tx.commit();
-    res.status(201).json({ id: loanId, loanNo: x.loanNo });
+    let warning;
+    try {
+      await saveLoanPhotos(loanId, x.items.map((it, i) => ({ n: i + 1, data: it.photo })).filter((p) => p.data));
+    } catch (e) {
+      console.error('Saving article photos failed', e);
+      warning = 'Loan saved, but the article photos could not be saved';
+    }
+    res.status(201).json({ id: loanId, loanNo: x.loanNo, warning });
   } catch (e) {
     if (tx) await tx.rollback().catch(() => {});
     next(e);
