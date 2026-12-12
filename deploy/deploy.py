@@ -260,6 +260,9 @@ if first_deploy:
     put_text(f"{BASE}/app.new/backend/.env", "\n".join(lines) + "\n", 0o600)
 else:
     run(f"cp -a {APP}/backend/.env {BASE}/app.new/backend/.env")
+# Uploaded files (customer ID proof photos and PDFs) live outside the app folder so every deploy keeps them
+run(f"mkdir -p {BASE}/uploads && chown {SERVICE}:{SERVICE} {BASE}/uploads && chmod 750 {BASE}/uploads && "
+    f"ln -sfn {BASE}/uploads {BASE}/app.new/uploads")
 run(f"chown -R {SERVICE}:{SERVICE} {BASE}/app.new && chmod 600 {BASE}/app.new/backend/.env")
 
 say("Starting the service")

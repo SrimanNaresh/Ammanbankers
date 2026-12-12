@@ -7,9 +7,11 @@ import MenuAccess from './pages/MenuAccess.jsx';
 import CompanyMaster from './pages/CompanyMaster.jsx';
 import CustomerList from './pages/CustomerList.jsx';
 import CustomerForm from './pages/CustomerForm.jsx';
+import LoanForm from './pages/LoanForm.jsx';
 import Layout from './components/Layout.jsx';
 import PwaPrompt from './components/PwaPrompt.jsx';
 import Icon from './components/Icon.jsx';
+import { useT } from './i18n.jsx';
 
 function Private() {
   const { user } = useAuth();
@@ -18,12 +20,13 @@ function Private() {
 
 function Guard({ k, children }) {
   const { can } = useAuth();
+  const t = useT();
   if (can(k)) return children;
   return (
     <div className="panel empty">
       <Icon name="shield" size={34} />
-      <h2>No access</h2>
-      <p className="panel-note">Ask an administrator to grant you this screen in Menu Access.</p>
+      <h2>{t('No access')}</h2>
+      <p className="panel-note">{t('Ask an administrator to grant you this screen in Menu Access.')}</p>
     </div>
   );
 }
@@ -39,6 +42,7 @@ export default function App() {
           <Route path="/customers" element={<Guard k="customers.list"><CustomerList /></Guard>} />
           <Route path="/customers/new" element={<Guard k="customers.register"><CustomerForm /></Guard>} />
           <Route path="/customers/:id/edit" element={<Guard k="customers.list"><CustomerForm /></Guard>} />
+          <Route path="/loans/new" element={<Guard k="loans.new"><LoanForm /></Guard>} />
           <Route path="/config/users" element={<Guard k="config.users"><UserMaster /></Guard>} />
           <Route path="/config/menu-access" element={<Guard k="config.access"><MenuAccess /></Guard>} />
           <Route path="/config/company" element={<Guard k="config.company"><CompanyMaster /></Guard>} />

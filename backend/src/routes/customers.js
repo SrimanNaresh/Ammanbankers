@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { getPool, sql } from '../db.js';
 import { requireAuth, requirePerm } from '../auth.js';
+import { saveKyc, loadKyc, deleteKyc, kycPdfPath, isKycImage } from '../kyc.js';
 
 const r = Router();
 r.use(requireAuth);
@@ -15,7 +16,7 @@ const FIELDS = {
   gender: ['Gender', 10], mobile: ['Mobile', 15], altMobile: ['AltMobile', 15], email: ['Email', 120],
   address: ['Address', 250], city: ['City', 80], pincode: ['Pincode', 10], idProofType: ['IdProofType', 30],
   idProofNo: ['IdProofNo', 30], nomineeName: ['NomineeName', 100], nomineeRelation: ['NomineeRelation', 30],
-  remarks: ['Remarks', 250],
+  occupation: ['Occupation', 60], remarks: ['Remarks', 250],
 };
 const LIST_COLS = `c.CustomerId AS id, c.CustomerCode AS code, c.CustomerName AS customerName, c.RelationType AS relationType,
   c.RelationName AS relationName, c.Mobile AS mobile, c.City AS city, c.IdProofType AS idProofType, c.IdProofNo AS idProofNo,
@@ -23,6 +24,7 @@ const LIST_COLS = `c.CustomerId AS id, c.CustomerCode AS code, c.CustomerName AS
   (SELECT COUNT(*) FROM dbo.Loans l WHERE l.CustomerId = c.CustomerId) AS loanCount,
   (SELECT COUNT(*) FROM dbo.Loans l WHERE l.CustomerId = c.CustomerId AND l.Status = 'Open') AS openLoans`;
 
+const MAX_DOCS = 3;
 const clean = (v) => (v == null ? null : String(v).trim() || null);
 
 function validate(b) {
@@ -47,19 +49,33 @@ function validate(b) {
     dob = new Date(b.dateOfBirth);
     if (Number.isNaN(dob.getTime()) || dob > new Date() || dob.getFullYear() < 1900) return { error: 'Date of birth looks wrong' };
   }
+  let income = null;
+  if (b.annualIncome !== undefined && b.annualIncome !== null && b.annualIncome !== '') {
+    income = Number(b.annualIncome);
+    if (!Number.isFinite(income) || income < 0 || income >= 1e12) return { error: 'Annual income looks wrong' };
+    income = Math.round(income * 100) / 100;
+  }
   const photo = b.photo || null;
   if (photo && (!/^data:image\/(png|jpeg|webp);base64,/.test(photo) || photo.length > 400_000)) {
     return { error: 'Photo must be a PNG, JPG or WEBP image under 300 KB' };
   }
-  return { v, dob, photo, isActive: b.isActive !== false };
+  let docs; // undefined = leave stored documents unchanged
+  if (b.documents !== undefined) {
+    if (!Array.isArray(b.documents) || b.documents.length > MAX_DOCS) return { error: `Add at most ${MAX_DOCS} ID proof photos` };
+    if (b.documents.some((d) => !isKycImage(d) || d.length > 900_000)) {
+      return { error: 'Each ID proof photo must be a JPG or PNG image under 650 KB' };
+    }
+    docs = b.documents;
+  }
+  return { v, dob, income, photo, docs, isActive: b.isActive !== false };
 }
 
 function bind(q, x) {
   for (const [k, [c, len]] of Object.entries(FIELDS)) q.input(c, sql.NVarChar(len), x.v[k]);
-  q.input('DateOfBirth', sql.Date, x.dob).input('Photo', sql.NVarChar(sql.MAX), x.photo).input('IsActive', sql.Bit, x.isActive);
+  q.input('DateOfBirth', sql.Date, x.dob).input('AnnualIncome', sql.Decimal(14, 2), x.income).input('Photo', sql.NVarChar(sql.MAX), x.photo).input('IsActive', sql.Bit, x.isActive);
   return q;
 }
-const COLS = [...Object.values(FIELDS).map(([c]) => c), 'DateOfBirth', 'Photo', 'IsActive'];
+const COLS = [...Object.values(FIELDS).map(([c]) => c), 'DateOfBirth', 'AnnualIncome', 'Photo', 'IsActive'];
 
 async function duplicateMobile(pool, mobile, exceptId = 0) {
   const { recordset } = await pool.request().input('m', sql.NVarChar(15), mobile).input('id', sql.Int, exceptId)
@@ -103,10 +119,24 @@ r.get('/:id', requirePerm(['customers.list', 'customers.register']), async (req,
     const { recordset } = await pool.request().input('id', sql.Int, Number(req.params.id)).query(`
       SELECT ${LIST_COLS}, c.Gender AS gender, c.DateOfBirth AS dateOfBirth, c.AltMobile AS altMobile, c.Email AS email,
              c.Address AS address, c.Pincode AS pincode, c.NomineeName AS nomineeName, c.NomineeRelation AS nomineeRelation,
-             c.Photo AS photo, c.Remarks AS remarks, c.UpdatedAt AS updatedAt, u.FullName AS createdByName
+             c.Photo AS photo, c.Remarks AS remarks, c.Occupation AS occupation, c.AnnualIncome AS annualIncome, c.UpdatedAt AS updatedAt, u.FullName AS createdByName
       FROM dbo.Customers c LEFT JOIN dbo.Users u ON u.UserId = c.CreatedBy WHERE c.CustomerId = @id`);
     if (!recordset[0]) return res.status(404).json({ error: 'Customer not found' });
-    res.json({ customer: recordset[0] });
+    res.json({ customer: { ...recordset[0], ...(await loadKyc(recordset[0].id)) } });
+  } catch (e) { next(e); }
+});
+
+// The customer's ID proof photos as one PDF (built when the customer is saved)
+r.get('/:id/id-proof.pdf', requirePerm(['customers.list', 'customers.register']), async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(404).json({ error: 'Not found' });
+    const pool = await getPool();
+    const { recordset } = await pool.request().input('id', sql.Int, id).query('SELECT CustomerCode AS code FROM dbo.Customers WHERE CustomerId = @id');
+    if (!recordset[0]) return res.status(404).json({ error: 'Customer not found' });
+    res.setHeader('Content-Disposition', `inline; filename="${String(recordset[0].code || id).replace(/[^\w-]/g, '')}-id-proof.pdf"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.sendFile(kycPdfPath(id), (err) => { if (err && !res.headersSent) res.status(404).json({ error: 'No ID proof PDF saved for this customer' }); });
   } catch (e) { next(e); }
 });
 
@@ -123,6 +153,12 @@ r.post('/', requirePerm('customers.register', 'add'), async (req, res, next) => 
     const { recordset } = await q.query(`INSERT INTO dbo.Customers (${COLS.join(', ')}, CreatedBy)
       OUTPUT INSERTED.CustomerId AS id, INSERTED.CustomerCode AS code
       VALUES (${COLS.map((c) => `@${c}`).join(', ')}, @CreatedBy)`);
+    try {
+      await saveKyc(recordset[0].id, x.docs, { code: recordset[0].code, name: x.v.customerName, idType: x.v.idProofType });
+    } catch (e) {
+      console.error('ID proof PDF not saved for customer', recordset[0].id, e.message);
+      return res.status(201).json({ ...recordset[0], warning: 'Customer saved, but the ID proof PDF could not be saved. Edit the customer and save again.' });
+    }
     res.status(201).json(recordset[0]);
   } catch (e) { next(e); }
 });
@@ -145,6 +181,13 @@ r.put('/:id', requirePerm('customers.list', 'edit'), async (req, res, next) => {
     const r2 = await q.query(`UPDATE dbo.Customers SET ${COLS.map((c) => `${c} = @${c}`).join(', ')}, UpdatedAt = SYSUTCDATETIME()
       WHERE CustomerId = @id`);
     if (!r2.rowsAffected[0]) return res.status(404).json({ error: 'Customer not found' });
+    const code = (await pool.request().input('id', sql.Int, id).query('SELECT CustomerCode AS code FROM dbo.Customers WHERE CustomerId = @id')).recordset[0]?.code;
+    try {
+      await saveKyc(id, x.docs, { code, name: x.v.customerName, idType: x.v.idProofType });
+    } catch (e) {
+      console.error('ID proof PDF not saved for customer', id, e.message);
+      return res.json({ ok: true, warning: 'Customer saved, but the ID proof PDF could not be saved. Try saving again.' });
+    }
     res.json({ ok: true });
   } catch (e) { next(e); }
 });
@@ -158,6 +201,7 @@ r.delete('/:id', requirePerm('customers.list', 'delete'), async (req, res, next)
     if (loans.recordset[0].n) return res.status(400).json({ error: 'This customer has loan history. Make them inactive instead of deleting.' });
     const r2 = await pool.request().input('id', sql.Int, id).query('DELETE FROM dbo.Customers WHERE CustomerId = @id');
     if (!r2.rowsAffected[0]) return res.status(404).json({ error: 'Customer not found' });
+    await deleteKyc(id).catch((e) => console.error('Could not remove ID proof files for customer', id, e.message));
     res.json({ ok: true });
   } catch (e) { next(e); }
 });

@@ -1,6 +1,7 @@
 node_modules/
 backend/.env
 frontend/dist/
+uploads/
 deploy/last-deploy.log
 
 # OS / editor

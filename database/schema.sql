@@ -94,5 +94,25 @@ IF COL_LENGTH('dbo.Customers', 'Photo') IS NULL ALTER TABLE dbo.Customers ADD Ph
 IF COL_LENGTH('dbo.Customers', 'Remarks') IS NULL ALTER TABLE dbo.Customers ADD Remarks NVARCHAR(250) NULL;
 IF COL_LENGTH('dbo.Customers', 'CreatedBy') IS NULL ALTER TABLE dbo.Customers ADD CreatedBy INT NULL;
 IF COL_LENGTH('dbo.Customers', 'UpdatedAt') IS NULL ALTER TABLE dbo.Customers ADD UpdatedAt DATETIME2 NULL;
+IF COL_LENGTH('dbo.Customers', 'Occupation') IS NULL ALTER TABLE dbo.Customers ADD Occupation NVARCHAR(60) NULL;
+IF COL_LENGTH('dbo.Customers', 'AnnualIncome') IS NULL ALTER TABLE dbo.Customers ADD AnnualIncome DECIMAL(14,2) NULL;
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Customers_Mobile')
   CREATE INDEX IX_Customers_Mobile ON dbo.Customers (Mobile);
+
+-- Jewel loans: pledge details from the pledge receipt (Form F)
+-- GrossWeight = grams incl. deduction, ItemCount = urupadi, ApproxValue = approx value of articles, RedeemMonths = agreed redemption period
+IF COL_LENGTH('dbo.Loans', 'GrossWeight') IS NULL ALTER TABLE dbo.Loans ADD GrossWeight DECIMAL(10,3) NULL;
+IF COL_LENGTH('dbo.Loans', 'ItemCount') IS NULL ALTER TABLE dbo.Loans ADD ItemCount INT NULL;
+IF COL_LENGTH('dbo.Loans', 'ApproxValue') IS NULL ALTER TABLE dbo.Loans ADD ApproxValue DECIMAL(14,2) NULL;
+IF COL_LENGTH('dbo.Loans', 'RedeemMonths') IS NULL ALTER TABLE dbo.Loans ADD RedeemMonths INT NULL;
+IF COL_LENGTH('dbo.Loans', 'CreatedBy') IS NULL ALTER TABLE dbo.Loans ADD CreatedBy INT NULL;
+
+IF OBJECT_ID('dbo.LoanItems') IS NULL
+CREATE TABLE dbo.LoanItems (
+  LoanItemId  INT IDENTITY(1,1) PRIMARY KEY,
+  LoanId      INT           NOT NULL REFERENCES dbo.Loans(LoanId),
+  SortOrder   INT           NOT NULL,
+  Description NVARCHAR(150) NOT NULL,
+  Qty         INT           NOT NULL DEFAULT 1
+);
+
