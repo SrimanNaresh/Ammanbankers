@@ -51,7 +51,7 @@ export default function Login() {
           {busy ? t('Signing in…') : t('Sign in')}
         </button>
       </form>
-      <footer className="login-foot">© {new Date().getFullYear()} {brand.name}</footer>
+      <footer className="login-foot">© {new Date().getFullYear()} Thangam Info Tech</footer>
     </div>
   );
 }
