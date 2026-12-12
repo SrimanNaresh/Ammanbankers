@@ -14,18 +14,26 @@ export default function MobileMenu({ menu, userName }) {
   const loc = useLocation();
   const [open, setOpen] = useState(false);
   const [group, setGroup] = useState(null);
+  const [q, setQ] = useState('');
 
   useEffect(() => { setOpen(false); }, [loc.pathname]);
-  useEffect(() => { if (!open) setGroup(null); }, [open]);
+  useEffect(() => { if (!open) { setGroup(null); setQ(''); } }, [open]);
   useEffect(() => {
     if (!open) return undefined;
-    const k = (e) => { if (e.key === 'Escape') { if (group) setGroup(null); else setOpen(false); } };
+    const k = (e) => { if (e.key === 'Escape') { if (group) setGroup(null); else if (q) setQ(''); else setOpen(false); } };
     document.addEventListener('keydown', k);
     return () => document.removeEventListener('keydown', k);
-  }, [open, group]);
+  }, [open, group, q]);
 
   const g = group && menu.find((m) => m.label === group);
   const live = (m) => m.items?.filter((i) => i.to) || [];
+
+  // Filter: screens whose name (or their group's name) contains the text, in English or Tamil
+  const term = q.trim().toLowerCase();
+  const has = (...xs) => xs.some((x) => x && x.toLowerCase().includes(term));
+  const found = term ? menu.flatMap((m) => (m.to
+    ? (has(m.text, m.label) ? [{ key: m.label, text: m.text, to: m.to, group: m }] : [])
+    : m.items.filter((i) => has(i.text, i.label, m.text, m.label)).map((i) => ({ ...i, group: m })))) : [];
 
   return (
     <>
@@ -44,8 +52,32 @@ export default function MobileMenu({ menu, userName }) {
             </div>
           </div>
 
+          {!g && (
+            <div className="mm-filter">
+              <Icon name="search" size={17} />
+              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search menu...')}
+                     aria-label={t('Search menu...')} enterKeyHint="go"
+                     onKeyDown={(e) => { if (e.key === 'Enter' && found[0]?.to) nav(found[0].to); }} />
+              {q && <button type="button" className="mm-filter-x" aria-label={t('Clear')} onClick={() => setQ('')}><Icon name="x" size={16} /></button>}
+            </div>
+          )}
+
           <div className="mm-list">
-            {!g && menu.map((m) => {
+            {!g && term && found.map((i) => (i.to ? (
+              <NavLink key={i.key} to={i.to} end className="mm-row">
+                <span className={`mm-tile sm ${COLOR[i.group.label] || 'blue'}`}><Icon name={i.group.icon} size={18} /></span>
+                <span className="mm-txt"><strong>{i.text}</strong>{!i.group.to && <small>{i.group.text}</small>}</span>
+                <Icon name="chevR" size={18} className="mm-chev" />
+              </NavLink>
+            ) : (
+              <div key={i.key} className="mm-row soon" aria-disabled="true">
+                <span className="mm-tile sm slate"><Icon name={i.group.icon} size={18} /></span>
+                <span className="mm-txt"><strong>{i.text}</strong><small>{i.group.text} · {t('Coming soon')}</small></span>
+              </div>
+            )))}
+            {!g && term && found.length === 0 && <p className="mm-empty">{t('No screens match “{q}”.', { q: q.trim() })}</p>}
+
+            {!g && !term && menu.map((m) => {
               const active = m.to ? loc.pathname === m.to : m.items?.some((i) => i.to === loc.pathname);
               const sub = m.to ? t('Admin Dashboard') : m.items.map((i) => i.text).join(' · ');
               return (

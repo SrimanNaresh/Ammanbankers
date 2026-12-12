@@ -184,6 +184,7 @@ const TA = {
   'Scan the card to fill details': 'விவரங்களை நிரப்ப அட்டையை ஸ்கேன் செய்',
   'Add': 'சேர்',
   'Photo': 'படம்',
+  'No screens match “{q}”.': '“{q}” உடன் பொருந்தும் திரைகள் இல்லை.',
   'Edit Jewel Loan': 'நகைக் கடன் திருத்தம்',
   'Admin only: changes replace the saved loan, its articles and photos.': 'நிர்வாகி மட்டும்: மாற்றங்கள் சேமித்த கடன், பொருட்கள், படங்களை மாற்றும்.',
   'Update Loan': 'கடனைப் புதுப்பி',

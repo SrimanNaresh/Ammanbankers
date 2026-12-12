@@ -838,3 +838,11 @@ table.grid tbody tr:hover { background: #fafbff; }
 .rc-title h3 .rc-draft { position: static; display: inline-block; margin-left: 10px; vertical-align: middle; letter-spacing: .06em; }
 .rc-head { border-bottom: 0; padding-bottom: 4px; }
 .rc-pledge-line { margin: 0; padding-bottom: 8px; border-bottom: 2px solid #1e3a70; }
+
+/* Mobile Main Menu: filter box */
+.mm-filter { display: flex; align-items: center; gap: 8px; margin: 12px 12px 2px; padding: 0 10px 0 12px; height: 44px;
+  border: 1px solid #cbd5e1; border-radius: 12px; background: #f8fafc; color: var(--muted); flex-shrink: 0; }
+.mm-filter:focus-within { border-color: var(--blue); background: #fff; box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 15%, transparent); }
+.mm-filter input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; font-size: 16px; color: var(--text, #0f172a); }
+.mm-filter input::-webkit-search-cancel-button { display: none; }
+.mm-filter-x { border: 0; background: #e2e8f0; color: #475569; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; }
