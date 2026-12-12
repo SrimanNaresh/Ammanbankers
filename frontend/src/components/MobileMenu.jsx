@@ -1,9 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { useT } from '../i18n.jsx';
+import { useLang, useT } from '../i18n.jsx';
+import { toast } from '../toast.js';
 import Icon from './Icon.jsx';
 
 // Tile colour per menu group (uses the existing .blue/.teal/... colour classes)
+// Browser speech recognition (Chrome / Edge / Android / Safari); null where it is not offered
+const Speech = typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
+const cleanSpoken = (x) => x.replace(/[.,!?।]+$/u, '').trim();
+
 const COLOR = { Dashboard: 'blue', Customers: 'teal', Loans: 'amber', Collections: 'green', Billing: 'purple', Reports: 'indigo', Configuration: 'slate' };
 
 // Phone-only floating menu: a round button bottom-right that opens a "Main Menu" card.
@@ -15,9 +20,13 @@ export default function MobileMenu({ menu, userName }) {
   const [open, setOpen] = useState(false);
   const [group, setGroup] = useState(null);
   const [q, setQ] = useState('');
+  const { lang } = useLang();
+  const [listening, setListening] = useState(false);
+  const rec = useRef(null);
 
   useEffect(() => { setOpen(false); }, [loc.pathname]);
-  useEffect(() => { if (!open) { setGroup(null); setQ(''); } }, [open]);
+  useEffect(() => { if (!open) { setGroup(null); setQ(''); rec.current?.abort(); } }, [open]);
+  useEffect(() => () => rec.current?.abort(), []);
   useEffect(() => {
     if (!open) return undefined;
     const k = (e) => { if (e.key === 'Escape') { if (group) setGroup(null); else if (q) setQ(''); else setOpen(false); } };
@@ -28,12 +37,48 @@ export default function MobileMenu({ menu, userName }) {
   const g = group && menu.find((m) => m.label === group);
   const live = (m) => m.items?.filter((i) => i.to) || [];
 
-  // Filter: screens whose name (or their group's name) contains the text, in English or Tamil
+  // Filter: screens whose name (or their group's name) contains the text, in English or Tamil.
+  // A spoken phrase such as "open loan list" also finds the screen whose name is inside it.
+  const search = (text) => {
+    const term = text.trim().toLowerCase();
+    if (!term) return [];
+    const has = (...xs) => xs.some((x) => x && (x.toLowerCase().includes(term) || (term.length > 3 && term.includes(x.toLowerCase()))));
+    return menu.flatMap((m) => (m.to
+      ? (has(m.text, m.label) ? [{ key: m.label, text: m.text, label: m.label, to: m.to, group: m }] : [])
+      : m.items.filter((i) => has(i.text, i.label, m.text, m.label)).map((i) => ({ ...i, group: m }))));
+  };
   const term = q.trim().toLowerCase();
-  const has = (...xs) => xs.some((x) => x && x.toLowerCase().includes(term));
-  const found = term ? menu.flatMap((m) => (m.to
-    ? (has(m.text, m.label) ? [{ key: m.label, text: m.text, to: m.to, group: m }] : [])
-    : m.items.filter((i) => has(i.text, i.label, m.text, m.label)).map((i) => ({ ...i, group: m })))) : [];
+  const found = search(q);
+
+  // Voice: say a screen name; one clear match opens it straight away
+  function listen() {
+    if (listening) { rec.current?.stop(); return; }
+    const r = new Speech();
+    r.lang = lang === 'ta' ? 'ta-IN' : 'en-IN';
+    r.interimResults = true;
+    r.maxAlternatives = 3;
+    r.onresult = (e) => {
+      const res = e.results[e.results.length - 1];
+      setQ(cleanSpoken(res[0].transcript));
+      if (!res.isFinal) return;
+      for (const alt of res) {
+        const said = cleanSpoken(alt.transcript).toLowerCase();
+        const hits = search(said).filter((i) => i.to);
+        // prefer screens whose own name was said ("loan list" over every loan screen)
+        const exact = hits.filter((i) => [i.text, i.label].some((x) => x && said.includes(x.toLowerCase())));
+        const pick = exact.length === 1 ? exact[0] : hits.length === 1 ? hits[0] : null;
+        if (pick) { setQ(cleanSpoken(alt.transcript)); nav(pick.to); return; }
+      }
+    };
+    r.onerror = (e) => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast(t('Allow the microphone to search by voice'), 'error');
+      else if (e.error === 'no-speech') toast(t('Didn’t hear anything, try again'), 'error');
+      else if (e.error !== 'aborted') toast(t('Voice search is not available right now'), 'error');
+    };
+    r.onend = () => setListening(false);
+    rec.current = r;
+    try { r.start(); setListening(true); } catch { setListening(false); }
+  }
 
   return (
     <>
@@ -101,10 +146,16 @@ export default function MobileMenu({ menu, userName }) {
           {!g && (
             <div className="mm-filter">
               <Icon name="search" size={17} />
-              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search menu...')}
+              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={listening ? t('Listening… say a screen name') : t('Search menu...')}
                      aria-label={t('Search menu...')} enterKeyHint="go"
                      onKeyDown={(e) => { if (e.key === 'Enter' && found[0]?.to) nav(found[0].to); }} />
               {q && <button type="button" className="mm-filter-x" aria-label={t('Clear')} onClick={() => setQ('')}><Icon name="x" size={16} /></button>}
+              {Speech && (
+                <button type="button" className={`mm-mic ${listening ? 'on' : ''}`} onClick={listen}
+                        aria-label={listening ? t('Stop listening') : t('Search by voice')} aria-pressed={listening}>
+                  <Icon name="mic" size={18} />
+                </button>
+              )}
             </div>
           )}
         </div>
