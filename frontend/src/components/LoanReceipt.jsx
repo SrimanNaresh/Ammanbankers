@@ -20,10 +20,11 @@ export default function LoanReceipt({ data, company, wt }) {
   const coContact = [co.phone && `${t('Ph')}: ${co.phone}`, co.mobile && `${t('Mobile')}: ${co.mobile}`, co.email].filter(Boolean).join(' · ');
   const items = data.items.filter((i) => i.description.trim());
   const photos = items.filter((i) => i.photo);
+  const docs = (c.documents || []).filter(Boolean);
+  const hasAtt = !!c.photo || docs.length > 0 || photos.length > 0;
 
   return (
     <div className="receipt">
-      {data.draft && <div className="rc-draft">{t('Not saved yet')}</div>}
       <header className="rc-head">
         {co.logo && <img className="rc-logo" src={co.logo} alt="" />}
         <div className="rc-co">
@@ -31,12 +32,17 @@ export default function LoanReceipt({ data, company, wt }) {
           {co.tagline && <p className="rc-tag">{co.tagline}</p>}
           {coAddr && <p>{coAddr}</p>}
           {coContact && <p>{coContact}</p>}
-          {(co.licenseNo || co.gstin) && <p>{[co.licenseNo && `${t('Licence No')}: ${co.licenseNo}`, co.gstin && `GSTIN: ${co.gstin}`].filter(Boolean).join(' · ')}</p>}
+          {co.gstin && <p>GSTIN: {co.gstin}</p>}
+        </div>
+        <div className="rc-form">
+          <b>Form F</b>
+          {co.licenseNo && <span>L. No. {co.licenseNo}</span>}
         </div>
       </header>
+      <p className="rc-pledge-line">அடியிற்கண்ட சாமான்கள் எங்களிடம் அடகு வைக்கப்பட்டிருக்கின்றன.</p>
 
       <div className="rc-title">
-        <h3>{t('Pledge Receipt')}</h3>
+        <h3>{t('Pledge Receipt')}{data.draft && <span className="rc-draft">{t('Not saved yet')}</span>}</h3>
         <div className="rc-meta">
           <span>{t('Loan No')}: <b>{data.loanNo || '—'}</b></span>
           <span>{t('Loan date')}: <b>{fmtDate(data.loanDate)}</b></span>
@@ -81,12 +87,29 @@ export default function LoanReceipt({ data, company, wt }) {
         </div>
       </section>
 
-      {photos.length > 0 && (
-        <section className="rc-box">
-          <h4>{t('Article photos')}</h4>
-          <div className="rc-photos">
-            {photos.map((it, i) => <figure key={i}><img src={it.photo} alt="" /><figcaption>{it.description}</figcaption></figure>)}
-          </div>
+      {hasAtt && (
+        <section className="rc-box rc-att">
+          <h4>{t('Attachments')}</h4>
+          {(c.photo || docs.length > 0) && (
+            <div className="rc-att-group">
+              <h5>{t('Pledger')}</h5>
+              <div className="rc-photos">
+                {c.photo && <figure><img src={c.photo} alt="" /><figcaption>{t('Pledger photo')}</figcaption></figure>}
+                {docs.map((d, i) => (
+                  <figure key={i} className="rc-doc"><img src={d} alt="" />
+                    <figcaption>{docs.length > 1 ? t('ID proof photo {n}', { n: i + 1 }) : t('ID proof')}</figcaption></figure>
+                ))}
+              </div>
+            </div>
+          )}
+          {photos.length > 0 && (
+            <div className="rc-att-group">
+              <h5>{t('Article photos')}</h5>
+              <div className="rc-photos">
+                {photos.map((it) => <figure key={items.indexOf(it)}><img src={it.photo} alt="" /><figcaption>{items.indexOf(it) + 1}. {it.description}</figcaption></figure>)}
+              </div>
+            </div>
+          )}
         </section>
       )}
 

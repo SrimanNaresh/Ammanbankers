@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { toast } from '../toast.js';
@@ -8,6 +8,7 @@ import { useT } from '../i18n.jsx';
 import Icon from '../components/Icon.jsx';
 import PageHeader from '../components/PageHeader.jsx';
 import ArticlePick from '../components/ArticlePick.jsx';
+import { inWords } from '../words.js';
 import ArticlePhoto from '../components/ArticlePhoto.jsx';
 import PledgerDetails from '../components/PledgerDetails.jsx';
 import LoanReceipt from '../components/LoanReceipt.jsx';
@@ -28,22 +29,6 @@ const digits = (v, n) => v.replace(/\D/g, '').slice(0, n);
 const money = (v) => v.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1').replace(/(\.\d{0,2}).*/, '$1').slice(0, 13);
 const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
-// Indian-system amount in words: 68000 -> "Sixty Eight Thousand Rupees Only"
-const ONES = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen',
-  'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
-const TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
-const two = (n) => (n < 20 ? ONES[n] : `${TENS[Math.floor(n / 10)]} ${ONES[n % 10]}`.trim());
-const three = (n) => [n >= 100 ? `${ONES[Math.floor(n / 100)]} Hundred` : '', two(n % 100)].filter(Boolean).join(' ');
-function inWords(amount) {
-  let n = Math.floor(Number(amount) || 0);
-  if (!n) return '';
-  const parts = [];
-  for (const [size, name] of [[1e7, 'Crore'], [1e5, 'Lakh'], [1e3, 'Thousand']]) {
-    if (n >= size) { parts.push(`${name === 'Crore' ? three(Math.floor(n / size) % 1000) : two(Math.floor(n / size))} ${name}`); n %= size; }
-  }
-  if (n) parts.push(three(n));
-  return `${parts.join(' ')} Rupees Only`;
-}
 
 const EMPTY = () => ({
   loanNo: '', loanDate: today(), principal: '', redeemMonths: '1', dueDate: addMonths(today(), 1),
@@ -112,9 +97,30 @@ function CustomerPick({ value, onPick }) {
   );
 }
 
+// Saved loan (GET /loans/:id) -> form state; weights split into grams + mg
+const fromLoan = (l) => {
+  const ymd = (d) => (d ? String(d).slice(0, 10) : '');
+  const parts = (w) => (w > 0 ? { grams: String(Math.floor(w)), mg: String(Math.round((w % 1) * 1000)) } : { grams: '', mg: '' });
+  // Article weights not stored (older database): a single article gets the loan's total weight
+  const single = l.items.length === 1 && l.items[0].weight == null ? Number(l.grossWeight) : null;
+  return {
+    loanNo: l.loanNo, loanDate: ymd(l.loanDate), principal: String(Number(l.principal)),
+    redeemMonths: l.redeemMonths ? String(l.redeemMonths) : '', dueDate: ymd(l.dueDate),
+    itemCount: l.itemCount ? String(l.itemCount) : '', approxValue: l.approxValue != null ? String(Number(l.approxValue)) : '',
+    remarks: l.remarks || '',
+    items: l.items.length ? l.items.map((i) => ({ description: i.description, qty: String(i.qty || 1), ...parts(single ?? Number(i.weight)), photo: i.photo || null }))
+      : [{ description: '', qty: '1', grams: '', mg: '', photo: null }],
+  };
+};
+
 export default function LoanForm() {
   const t = useT();
+  const { can, user } = useAuth();
   const nav = useNavigate();
+  const { id: editId } = useParams();
+  const isAdmin = user?.role === 'Admin';
+  const [loaded, setLoaded] = useState(!editId);
+  const [noWeights, setNoWeights] = useState(false);
   const [f, setF] = useState(EMPTY);
   const [cust, setCust] = useState(null);
   const [error, setError] = useState('');
@@ -125,12 +131,13 @@ export default function LoanForm() {
   const [company, setCompany] = useState(null);
   const [printData, setPrintData] = useState(null);
   const printAfter = useRef(false);
+  const leaveAfterPrint = useRef(false); // edit + Save & Print: back to the Loan List once printed
   const formRef = useRef(null);
   useEffect(() => { api('/company/letterhead').then((d) => setCompany(d.company)).catch(() => {}); }, []);
   // Print the receipt once it is on the page, then take it away again
   useEffect(() => {
     if (!printData) return undefined;
-    const done = () => setPrintData(null);
+    const done = () => { setPrintData(null); if (leaveAfterPrint.current) { leaveAfterPrint.current = false; nav('/loans'); } };
     window.addEventListener('afterprint', done, { once: true });
     const tm = setTimeout(() => window.print(), 250);
     return () => { clearTimeout(tm); window.removeEventListener('afterprint', done); };
@@ -139,7 +146,19 @@ export default function LoanForm() {
   const [articles, setArticles] = useState(ARTICLES);
 
   const loadNo = () => api('/loans/next-no').then((d) => setF((x) => ({ ...x, loanNo: d.loanNo }))).catch((e) => setError(e.message));
-  useEffect(() => { loadNo(); }, []);
+  useEffect(() => {
+    if (!editId) { loadNo(); return; }
+    api(`/loans/${editId}`).then(({ loan }) => {
+      if (loan.status !== 'Open') { setError(t('Only open loans can be edited')); return; }
+      const nf = fromLoan(loan);
+      setF(nf);
+      setCust({ ...loan.customer, customerName: loan.customerName, code: loan.code });
+      const lines = nf.items.filter((i) => i.description.trim()).length;
+      setCountTouched(String(lines) !== nf.itemCount);
+      setNoWeights(loan.items.length > 1 && loan.items.some((i) => i.weight == null));
+      setLoaded(true);
+    }).catch((e) => setError(e.message));
+  }, [editId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { api('/loans/articles').then((d) => setArticles(d.articles)).catch(() => {}); }, []);
 
   const set = (k, fn) => (e) => setF({ ...f, [k]: fn ? fn(e.target.value) : e.target.value });
@@ -167,17 +186,22 @@ export default function LoanForm() {
     if (f.items.filter((i) => i.photo).length > 10) return fail(t('At most 10 article photos per loan'));
     setBusy(true); setError('');
     try {
-      const r = await api('/loans', { method: 'POST', body: {
+      const r = await api(editId ? `/loans/${editId}` : '/loans', { method: editId ? 'PUT' : 'POST', body: {
         loanNo: f.loanNo, customerId: cust.id, loanDate: f.loanDate, principal: Number(f.principal),
         interestRate: 0, grossWeight: Math.round(weight * 1000) / 1000,
         itemCount: Number(itemCount), approxValue: f.approxValue === '' ? null : Number(f.approxValue),
         redeemMonths: f.redeemMonths ? Number(f.redeemMonths) : null, dueDate: f.dueDate || null, remarks: f.remarks,
         items: f.items.map((i) => ({ description: i.description, qty: Number(i.qty) || 1, weight: Math.round(itemWeight(i) * 1000) / 1000, photo: i.photo || null })),
       } });
-      toast(t('Loan {no} created', { no: r.loanNo }));
+      toast(t(editId ? 'Loan {no} updated' : 'Loan {no} created', { no: r.loanNo }));
+      if (r.warning) toast(t(r.warning), 'error');
+      if (editId) {
+        if (printAfter.current) { leaveAfterPrint.current = true; setPrintData({ ...receiptData(false), loanNo: r.loanNo }); } else nav('/loans');
+        printAfter.current = false;
+        return;
+      }
       if (printAfter.current) setPrintData({ ...receiptData(false), loanNo: r.loanNo });
       printAfter.current = false;
-      if (r.warning) toast(t(r.warning), 'error');
       setF(EMPTY()); setCust(null); setCustInfo(null); setCountTouched(false); setSec('articles'); window.scrollTo(0, 0); loadNo();
     } catch (x) { printAfter.current = false; setError(x.message); } finally { setBusy(false); }
   }
@@ -250,9 +274,25 @@ export default function LoanForm() {
     if (id && id !== sec) { setSec(id); setTimeout(() => e.target.reportValidity(), 50); }
   };
 
+  if (editId && !isAdmin) {
+    return (
+      <div className="panel empty">
+        <Icon name="shield" size={34} />
+        <h2>{t('No access')}</h2>
+        <p className="panel-note">{t('Only an Admin user can edit a loan.')}</p>
+      </div>
+    );
+  }
+  if (editId && !loaded) {
+    return <div className="panel">{error ? <div className="error">{t(error)}</div> : <p className="panel-note">{t('Loading…')}</p>}
+      <Link className="btn ghost-2" to="/loans">{t('Back to Loan List')}</Link></div>;
+  }
+
   return (
     <>
-      <PageHeader title={t('New Jewel Loan')} icon="gem" subtitle={t('Pledge gold articles and record the loan as on the pledge receipt.')} />
+      <PageHeader title={editId ? t('Edit Jewel Loan') : t('New Jewel Loan')} icon="gem" subtitle={editId ? t('Admin only: changes replace the saved loan, its articles and photos.') : t('Pledge gold articles and record the loan as on the pledge receipt.')} >
+        {can('loans.list') && <Link className="btn light" to="/loans"><Icon name="list" size={16} /> {t('Loan List')}</Link>}
+      </PageHeader>
       <form className="company" ref={formRef} onSubmit={save} onInvalidCapture={onInvalid}>
         <div className="panel">
           <h3 className="sec">{t('Customer')}</h3>
@@ -263,6 +303,7 @@ export default function LoanForm() {
             </div>
           </div>
           {cust && <PledgerDetails id={cust.id} onLoad={setCustInfo} />}
+          {noWeights && <p className="warn-txt">{t('Article weights were not stored for this loan. Enter the weight of each article again.')}</p>}
         </div>
 
         <div className="panel tab-card">
@@ -369,7 +410,7 @@ export default function LoanForm() {
           <button type="button" className="btn ghost-2" disabled={busy}
                   onClick={() => { printAfter.current = true; formRef.current?.requestSubmit(); }}>
             <Icon name="file" size={16} /> {t('Save & Print')}</button>
-          <button className="btn" disabled={busy} onClick={() => { printAfter.current = false; }}>{busy ? t('Saving…') : t('Save Loan')}</button>
+          <button className="btn" disabled={busy} onClick={() => { printAfter.current = false; }}>{busy ? t('Saving…') : editId ? t('Update Loan') : t('Save Loan')}</button>
         </div>
       </form>
       {printData && createPortal(<div className="print-root"><LoanReceipt data={printData} company={company} wt={wtText} /></div>, document.body)}

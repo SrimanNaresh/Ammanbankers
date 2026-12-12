@@ -48,3 +48,16 @@ export function requirePerm(key, action = 'view') {
     } catch (e) { next(e); }
   };
 }
+
+// Admin role only, checked in the database (not the token) so a role change applies at once.
+export async function requireAdmin(req, res, next) {
+  try {
+    const pool = await getPool();
+    const { recordset } = await pool.request().input('id', sql.Int, req.user.id)
+      .query('SELECT Role, IsActive FROM dbo.Users WHERE UserId = @id');
+    const u = recordset[0];
+    if (!u || !u.IsActive) return res.status(401).json({ error: 'Account disabled, please sign in again' });
+    if (u.Role !== 'Admin') return res.status(403).json({ error: 'Only an Admin user can do this' });
+    next();
+  } catch (e) { next(e); }
+}

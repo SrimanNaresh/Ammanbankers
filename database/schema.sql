@@ -117,4 +117,7 @@ CREATE TABLE dbo.LoanItems (
 );
 -- Weight (grams, incl. deduction) of each pledged article
 IF COL_LENGTH('dbo.LoanItems', 'Weight') IS NULL ALTER TABLE dbo.LoanItems ADD Weight DECIMAL(10,3) NULL;
+-- Photo of each pledged article (JPG/PNG bytes) and its type ('jpg' / 'png')
+IF COL_LENGTH('dbo.LoanItems', 'Photo') IS NULL ALTER TABLE dbo.LoanItems ADD Photo VARBINARY(MAX) NULL;
+IF COL_LENGTH('dbo.LoanItems', 'PhotoType') IS NULL ALTER TABLE dbo.LoanItems ADD PhotoType VARCHAR(10) NULL;
 

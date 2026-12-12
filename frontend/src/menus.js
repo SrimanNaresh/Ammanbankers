@@ -7,7 +7,7 @@ export const MENU = [
   ] },
   { label: 'Loans', icon: 'gem', items: [
     { key: 'loans.new', label: 'New Jewel Loan', to: '/loans/new' },
-    { key: 'loans.list', label: 'Loan List' },
+    { key: 'loans.list', label: 'Loan List', to: '/loans' },
     { key: 'loans.renewal', label: 'Loan Renewal' },
     { key: 'loans.closure', label: 'Loan Closure' },
   ] },
