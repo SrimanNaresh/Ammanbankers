@@ -12,6 +12,7 @@ import { inWords } from '../words.js';
 import ArticlePhoto from '../components/ArticlePhoto.jsx';
 import PledgerDetails from '../components/PledgerDetails.jsx';
 import LoanReceipt from '../components/LoanReceipt.jsx';
+import ReceiptPaper from '../components/ReceiptPaper.jsx';
 
 const ARTICLES = ['Chain', 'Dollar chain', 'Ring', 'Bangle', 'Bracelet', 'Necklace', 'Earring (Thodu)', 'Jimikki', 'Anklet', 'Coin', 'Thali chain'];
 const PERIODS = [1, 3, 6, 12];
@@ -388,7 +389,7 @@ export default function LoanForm() {
               </span>
               <button type="button" className="btn ghost-2" onClick={() => setPrintData(receiptData(true))}><Icon name="file" size={16} /> {t('Print')}</button>
             </div>
-            {sec === 'summary' && <div className="receipt-paper"><LoanReceipt data={receiptData(true)} company={company} wt={wtText} /></div>}
+            {sec === 'summary' && <ReceiptPaper><LoanReceipt data={receiptData(true)} company={company} wt={wtText} /></ReceiptPaper>}
           </div>
 
           <div className="tab-nav">

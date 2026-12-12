@@ -7,6 +7,7 @@ import Icon from '../components/Icon.jsx';
 import Modal from '../components/Modal.jsx';
 import PageHeader from '../components/PageHeader.jsx';
 import LoanReceipt from '../components/LoanReceipt.jsx';
+import ReceiptPaper from '../components/ReceiptPaper.jsx';
 import PrintReceipt from '../components/PrintReceipt.jsx';
 import { inWords } from '../words.js';
 
@@ -47,7 +48,7 @@ function Details({ id, company, wt, onClose, onPrint }) {
             <span className={`pill ${l.status === 'Open' ? (l.overdue ? 'overdue' : 'open') : 'closed'}`}>{t(l.overdue ? 'Overdue' : l.status)}</span>
             {l.status === 'Open' && l.dueDate && <span className="muted-cell">{t('Due {date}', { date: d(l.dueDate) })}</span>}
           </div>
-          <div className="receipt-paper"><LoanReceipt data={toReceipt(l)} company={company} wt={wt} /></div>
+          <ReceiptPaper><LoanReceipt data={toReceipt(l)} company={company} wt={wt} /></ReceiptPaper>
         </>
       )}
     </Modal>

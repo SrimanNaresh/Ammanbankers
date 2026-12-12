@@ -245,7 +245,11 @@ export default function CustomerForm() {
               <label className="span2">{t('Annual income (₹)')}<input value={f.annualIncome} onChange={set('annualIncome', (v) => digits(v, 11))} inputMode="numeric" placeholder="150000" /></label>
             </div>
             <div className="photo-col">
-              <div className="photo-box">{f.photo ? <img src={f.photo} alt="Customer" /> : <Icon name="users" size={40} />}</div>
+              <button type="button" className="photo-box" onClick={() => photoRef.current.click()} aria-label={f.photo ? t('Change photo') : t('Add photo')}>
+                {f.photo ? <img src={f.photo} alt="Customer" /> : <Icon name="users" size={40} />}
+                <span className="photo-badge" aria-hidden="true"><Icon name="camera" size={14} /></span>
+              </button>
+              {f.photo && <button type="button" className="photo-x" onClick={() => setF({ ...f, photo: '' })} aria-label={t('Remove')}><Icon name="x" size={13} /></button>}
               <div className="row-btns">
                 <button type="button" className="btn sm" onClick={() => photoRef.current.click()}>{f.photo ? t('Change photo') : t('Add photo')}</button>
                 {f.photo && <button type="button" className="btn sm ghost-2" onClick={() => setF({ ...f, photo: '' })}>{t('Remove')}</button>}
@@ -256,10 +260,10 @@ export default function CustomerForm() {
         </Section>
 
         <Section id="contact" open={sec === 'contact'}>
-          <div className="form three">
+          <div className="form three contact-grid">
             <label>{t('Mobile *')}<input value={f.mobile} onChange={set('mobile', (v) => digits(v, 10))} inputMode="numeric" required pattern="[6-9]\d{9}" title={t('10-digit mobile number')} placeholder={t('10 digits')} /></label>
             <label>{t('Alternate mobile')}<input value={f.altMobile} onChange={set('altMobile', (v) => digits(v, 10))} inputMode="numeric" pattern="\d{10}" title={t('10 digits')} /></label>
-            <label>{t('Email')}<input type="email" value={f.email} onChange={set('email')} maxLength={120} /></label>
+            <label className="cg-full">{t('Email')}<input type="email" value={f.email} onChange={set('email')} maxLength={120} /></label>
             <label className="span3">{t('Address')}<textarea rows={2} value={f.address} onChange={set('address')} maxLength={250} placeholder={t('Door no, street, area')} /></label>
             <label>{t('City / Village')}<input value={f.city} onChange={set('city')} maxLength={80} /></label>
             <label>{t('Pincode')}<input value={f.pincode} onChange={set('pincode', (v) => digits(v, 6))} inputMode="numeric" pattern="\d{6}" title={t('6 digits')} /></label>
