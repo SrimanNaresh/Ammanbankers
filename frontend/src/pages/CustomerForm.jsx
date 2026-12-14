@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, openFile } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { resizeImage } from '../image.js';
+import { isPdf, pdfToImages, PdfPasswordError } from '../pdfPages.js';
 import { toast } from '../toast.js';
 import Icon from '../components/Icon.jsx';
 import PageHeader from '../components/PageHeader.jsx';
@@ -38,11 +39,12 @@ export default function CustomerForm() {
   const [meta, setMeta] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const photoRef = useRef(null);
   const [sec, setSec] = useState('docs');
   const [view, setView] = useState(null); // index of the ID proof photo being viewed
   const camRef = useRef(null);
   const invalidSeen = useRef(false);
+  const autoFilled = useRef({}); // fields filled from the ID proof -> the value put in (cleared again when the photo is removed)
+  const pdfInfo = useRef(new Map()); // ID proof image from a PDF page -> its text / sharper image, for reading details
   const [ocr, setOcr] = useState(null); // reading text from the ID proof photos
   const fRef = useRef(f);
   fRef.current = f;
@@ -62,13 +64,6 @@ export default function CustomerForm() {
 
   const set = (k, fn) => (e) => setF({ ...f, [k]: fn ? fn(e.target.value) : (e.target.type === 'checkbox' ? e.target.checked : e.target.value) });
 
-  async function onPhoto(e) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    try { setF({ ...f, photo: await resizeImage(file, 360, 'image/jpeg', 0.82) }); setError(''); } catch (x) { setError(x.message); }
-  }
-
   // ID proof photos: shrink to <= 1400 px JPEG (smaller again if still large), keep at most MAX_DOCS
   async function onDocs(e) {
     const files = Array.from(e.target.files || []);
@@ -77,17 +72,40 @@ export default function CustomerForm() {
     const room = MAX_DOCS - f.documents.length;
     if (room <= 0) return setError(t('Only {n} ID proof photos can be added', { n: MAX_DOCS }));
     try {
+      // A PDF adds one photo per page (pages become images, so reading and the saved PDF work as for photos)
       const imgs = [];
-      for (const file of files.slice(0, room)) {
-        let d = await resizeImage(file, 1400, 'image/jpeg', 0.8);
-        if (d.length > 850_000) d = await resizeImage(file, 1000, 'image/jpeg', 0.7);
-        imgs.push(d);
+      let over = false;
+      for (const file of files) {
+        const left = room - imgs.length;
+        if (left <= 0) { over = true; break; }
+        if (isPdf(file)) {
+          const { pages, count } = await openPdf(file, left);
+          for (const p of pages) { pdfInfo.current.set(p.image, { text: p.text, ocrSrc: p.ocrSrc }); imgs.push(p.image); }
+          if (count > left) over = true;
+        } else {
+          let d = await resizeImage(file, 1400, 'image/jpeg', 0.8);
+          if (d.length > 850_000) d = await resizeImage(file, 1000, 'image/jpeg', 0.7);
+          imgs.push(d);
+        }
       }
       const all = [...f.documents, ...imgs].slice(0, MAX_DOCS);
       setF((cur) => ({ ...cur, documents: all }));
-      setError(files.length > room ? t('Only {n} ID proof photos can be added', { n: MAX_DOCS }) : '');
+      setError(over ? t('Only {n} ID proof photos can be added', { n: MAX_DOCS }) : '');
       readDocs(all);
-    } catch (x) { setError(x.message); }
+    } catch (x) { setError(t(x.message)); }
+  }
+
+  // Opens a PDF; asks for the password when it is locked (e-Aadhaar: first 4 letters of the name in CAPITALS + year of birth)
+  async function openPdf(file, limit) {
+    let password;
+    for (;;) {
+      try { return await pdfToImages(file, { limit, password }); } catch (x) {
+        if (!(x instanceof PdfPasswordError)) throw x;
+        const p = window.prompt(`${t(x.message)}: ${file.name}\n\n${t('Enter the PDF password. For e-Aadhaar it is the first 4 letters of the name in CAPITALS and the year of birth, e.g. RAJA1985.')}`);
+        if (p === null) throw new Error('The PDF was not added');
+        password = p;
+      }
+    }
   }
 
   // Reads the printed text on the photos and fills only the fields that are still empty
@@ -95,7 +113,7 @@ export default function CustomerForm() {
     if (!imgs.length || ocr?.busy) return;
     setOcr({ busy: true, pct: 0 });
     try {
-      const r = await readIdPhotos(imgs, (p) => setOcr({ busy: true, pct: Math.round(p * 100) }));
+      const r = await readIdPhotos(imgs.map((src) => ({ src, ...pdfInfo.current.get(src) })), (p) => setOcr({ busy: true, pct: Math.round(p * 100) }));
       const cur = fRef.current;
       const next = { ...cur };
       const filled = [];
@@ -103,24 +121,42 @@ export default function CustomerForm() {
       ['customerName', 'gender', 'dateOfBirth', 'address', 'city', 'pincode'].forEach(put);
       if (r.relationName && !cur.relationName.trim()) { next.relationType = r.relationType; next.relationName = r.relationName; filled.push('relationName'); }
       if (r.idProofNo && !cur.idProofNo.trim()) { next.idProofType = r.idProofType; next.idProofNo = r.idProofNo; filled.push('idProofNo'); }
+      for (const k of filled) {
+        autoFilled.current[k] = next[k];
+        if (k === 'relationName') autoFilled.current.relationType = next.relationType;
+        if (k === 'idProofNo') autoFilled.current.idProofType = next.idProofType;
+      }
       setF((c) => ({ ...next, documents: c.documents }));
       setOcr({ filled, type: r.idProofType, found: Object.keys(r).length });
     } catch {
       setOcr({ error: true });
     }
   }
-  const removeDoc = (i) => { setF((cur) => ({ ...cur, documents: cur.documents.filter((_, j) => j !== i) })); setError(''); };
+  // Removing a photo also clears the details that were filled from the photos (unless they were changed by hand
+  // since), then reads the photos that are left, so the form only holds details from the ID proof still attached.
+  const removeDoc = (i) => {
+    if (ocr?.busy) return;
+    const next = { ...f, documents: f.documents.filter((_, j) => j !== i) };
+    for (const [k, v] of Object.entries(autoFilled.current)) if (next[k] === v) next[k] = EMPTY[k];
+    autoFilled.current = {};
+    fRef.current = next;
+    setF(next);
+    setOcr(null);
+    setError('');
+    if (next.documents.length) readDocs(next.documents);
+  };
 
   async function save(e, allowDuplicate = false, another = false) {
     e?.preventDefault();
     setBusy(true); setError('');
     try {
-      const body = { ...f, allowDuplicate, dateOfBirth: f.dateOfBirth || null, annualIncome: f.annualIncome === '' ? null : Number(f.annualIncome) };
+      // photo is not sent: it is changed only on the loan form's Customer details card, and the saved one is kept
+      const body = { ...f, photo: undefined, allowDuplicate, dateOfBirth: f.dateOfBirth || null, annualIncome: f.annualIncome === '' ? null : Number(f.annualIncome) };
       if (isNew) {
         const r = await api('/customers', { method: 'POST', body });
         toast(t('Customer {code} registered', { code: r.code }));
         if (r.warning) toast(t(r.warning), 'error');
-        if (another) { setF(EMPTY); setOcr(null); setSec('docs'); window.scrollTo(0, 0); setTimeout(() => firstRef.current?.focus(), 0); } else nav('/customers');
+        if (another) { setF(EMPTY); setOcr(null); autoFilled.current = {}; setSec('docs'); window.scrollTo(0, 0); setTimeout(() => firstRef.current?.focus(), 0); } else nav('/customers');
       } else {
         const r = await api(`/customers/${id}`, { method: 'PUT', body });
         toast(t('Customer updated'));
@@ -200,17 +236,17 @@ export default function CustomerForm() {
                 <div className="doc-tile" key={i}>
                   <button type="button" className="doc-img" onClick={() => setView(i)} aria-label={t('View photo {n}', { n: i + 1 })}><img src={d} alt="" /></button>
                   <span className="doc-n">{i + 1}</span>
-                  <button type="button" className="doc-x" onClick={() => removeDoc(i)} aria-label={t('Remove photo {n}', { n: i + 1 })}><Icon name="x" size={14} /></button>
+                  <button type="button" className="doc-x" disabled={ocr?.busy} onClick={() => removeDoc(i)} aria-label={t('Remove photo {n}', { n: i + 1 })}><Icon name="x" size={14} /></button>
                 </div>
               ))}
               {f.documents.length < MAX_DOCS && (
                 <div className="doc-add">
                   <button type="button" className="doc-cam" onClick={() => camRef.current.click()}><Icon name="camera" size={22} /><span>{t('Take photo')}</span></button>
-                  <button type="button" className="doc-up" onClick={() => docRef.current.click()}><Icon name="upload" size={14} /> {t('Upload')}</button>
+                  <button type="button" className="doc-up" onClick={() => docRef.current.click()}><Icon name="upload" size={14} /> {t('Upload photo / PDF')}</button>
                 </div>
               )}
             </div>
-            <small className="muted-cell">{t('Front and back of the ID proof. Up to {n} photos.', { n: MAX_DOCS })} {f.documents.length > 0 && t('They are saved on the server as one PDF.')}</small>
+            <small className="muted-cell">{t('Front and back of the ID proof. Up to {n} photos or PDF pages.', { n: MAX_DOCS })} {f.documents.length > 0 && t('They are saved on the server as one PDF.')}</small>
             {f.documents.length > 0 && (
               <div className={`ocr-strip ${ocr?.error ? 'err' : ocr?.filled?.length ? 'ok' : ocr && !ocr.busy ? 'warn' : ''}`} aria-live="polite">
                 <Icon name={ocr?.filled?.length ? 'check' : 'idCard'} size={18} />
@@ -225,7 +261,7 @@ export default function CustomerForm() {
               </div>
             )}
             <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={onDocs} />
-            <input ref={docRef} type="file" accept="image/*" multiple hidden onChange={onDocs} />
+            <input ref={docRef} type="file" accept="image/*,application/pdf,.pdf" multiple hidden onChange={onDocs} />
           </div>
         </Section>
         <Section id="personal" open={sec === 'personal'}>
@@ -244,18 +280,13 @@ export default function CustomerForm() {
                 <datalist id="occ-list">{OCCUPATIONS.map((o) => <option key={o} value={t(o)} />)}</datalist></label>
               <label className="span2">{t('Annual income (₹)')}<input value={f.annualIncome} onChange={set('annualIncome', (v) => digits(v, 11))} inputMode="numeric" placeholder="150000" /></label>
             </div>
-            <div className="photo-col">
-              <button type="button" className="photo-box" onClick={() => photoRef.current.click()} aria-label={f.photo ? t('Change photo') : t('Add photo')}>
-                {f.photo ? <img src={f.photo} alt="Customer" /> : <Icon name="users" size={40} />}
-                <span className="photo-badge" aria-hidden="true"><Icon name="camera" size={14} /></span>
-              </button>
-              {f.photo && <button type="button" className="photo-x" onClick={() => setF({ ...f, photo: '' })} aria-label={t('Remove')}><Icon name="x" size={13} /></button>}
-              <div className="row-btns">
-                <button type="button" className="btn sm" onClick={() => photoRef.current.click()}>{f.photo ? t('Change photo') : t('Add photo')}</button>
-                {f.photo && <button type="button" className="btn sm ghost-2" onClick={() => setF({ ...f, photo: '' })}>{t('Remove')}</button>}
+            {!isNew && (
+              // view only: the photo is taken / changed on the loan form's Customer details
+              <div className="photo-col">
+                <div className="photo-box view">{f.photo ? <img src={f.photo} alt={f.customerName} /> : <Icon name="users" size={40} />}</div>
+                <small className="muted-cell photo-note">{t(f.photo ? 'Change the photo on the loan form' : 'Add the photo on the loan form')}</small>
               </div>
-              <input ref={photoRef} type="file" accept="image/*" capture="user" hidden onChange={onPhoto} />
-            </div>
+            )}
           </div>
         </Section>
 

@@ -12,12 +12,11 @@ import { inWords } from '../words.js';
 import ArticlePhoto from '../components/ArticlePhoto.jsx';
 import PledgerDetails from '../components/PledgerDetails.jsx';
 import LoanReceipt from '../components/LoanReceipt.jsx';
-import ReceiptPaper from '../components/ReceiptPaper.jsx';
 
 const ARTICLES = ['Chain', 'Dollar chain', 'Ring', 'Bangle', 'Bracelet', 'Necklace', 'Earring (Thodu)', 'Jimikki', 'Anklet', 'Coin', 'Thali chain'];
 const PERIODS = [1, 3, 6, 12];
-const LOAN_TABS = ['articles', 'amount', 'summary'];
-const today = () => new Date().toISOString().slice(0, 10);
+// Today's date on this computer (India time), not the UTC date: between 12 am and 5:30 am the UTC date is still yesterday
+const today = () => { const x = new Date(); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
 const addMonths = (d, m) => {
   if (!d || !m) return '';
   const x = new Date(d + 'T00:00:00');
@@ -33,7 +32,8 @@ const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFract
 
 const EMPTY = () => ({
   loanNo: '', loanDate: today(), principal: '', redeemMonths: '1', dueDate: addMonths(today(), 1),
-  itemCount: '', approxValue: '', remarks: '', items: [{ description: '', qty: '1', grams: '', mg: '', photo: null }],
+  sgrams: '', smg: '', // stone weight of all the articles, entered under the table
+  itemCount: '', approxValue: '', remarks: '', items: [{ metalType: 'Gold', description: '', qty: '1', grams: '', mg: '', photo: null }],
 });
 
 function CustomerPick({ value, onPick }) {
@@ -102,15 +102,17 @@ function CustomerPick({ value, onPick }) {
 const fromLoan = (l) => {
   const ymd = (d) => (d ? String(d).slice(0, 10) : '');
   const parts = (w) => (w > 0 ? { grams: String(Math.floor(w)), mg: String(Math.round((w % 1) * 1000)) } : { grams: '', mg: '' });
+  const sw = Number(l.totalStone) > 0 ? Number(l.totalStone) : 0;
   // Article weights not stored (older database): a single article gets the loan's total weight
   const single = l.items.length === 1 && l.items[0].weight == null ? Number(l.grossWeight) : null;
   return {
     loanNo: l.loanNo, loanDate: ymd(l.loanDate), principal: String(Number(l.principal)),
     redeemMonths: l.redeemMonths ? String(l.redeemMonths) : '', dueDate: ymd(l.dueDate),
     itemCount: l.itemCount ? String(l.itemCount) : '', approxValue: l.approxValue != null ? String(Number(l.approxValue)) : '',
-    remarks: l.remarks || '',
-    items: l.items.length ? l.items.map((i) => ({ description: i.description, qty: String(i.qty || 1), ...parts(single ?? Number(i.weight)), photo: i.photo || null }))
-      : [{ description: '', qty: '1', grams: '', mg: '', photo: null }],
+    remarks: l.remarks || '', 
+    sgrams: sw ? String(Math.floor(sw)) : '', smg: sw ? String(Math.round((sw % 1) * 1000)) : '',
+    items: l.items.length ? l.items.map((i) => ({ metalType: i.metalType || '', description: i.description, qty: String(i.qty || 1), ...parts(single ?? Number(i.weight)), photo: i.photo || null }))
+      : [{ metalType: 'Gold', description: '', qty: '1', grams: '', mg: '', photo: null }],
   };
 };
 
@@ -127,7 +129,6 @@ export default function LoanForm() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [countTouched, setCountTouched] = useState(false);
-  const [sec, setSec] = useState('articles');
   const [custInfo, setCustInfo] = useState(null); // full details of the chosen pledger (for the receipt)
   const [company, setCompany] = useState(null);
   const [printData, setPrintData] = useState(null);
@@ -143,8 +144,8 @@ export default function LoanForm() {
     const tm = setTimeout(() => window.print(), 250);
     return () => { clearTimeout(tm); window.removeEventListener('afterprint', done); };
   }, [printData]);
-  const invalidSeen = useRef(false);
   const [articles, setArticles] = useState(ARTICLES);
+  const [types, setTypes] = useState(['Gold', 'Silver']);
 
   const loadNo = () => api('/loans/next-no').then((d) => setF((x) => ({ ...x, loanNo: d.loanNo }))).catch((e) => setError(e.message));
   useEffect(() => {
@@ -161,6 +162,7 @@ export default function LoanForm() {
     }).catch((e) => setError(e.message));
   }, [editId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { api('/loans/articles').then((d) => setArticles(d.articles)).catch(() => {}); }, []);
+  useEffect(() => { api('/loans/types').then((d) => setTypes(d.articles)).catch(() => {}); }, []);
 
   const set = (k, fn) => (e) => setF({ ...f, [k]: fn ? fn(e.target.value) : e.target.value });
   // No. of articles (urupadi) = number of article lines entered, not the sum of their Qty
@@ -168,11 +170,31 @@ export default function LoanForm() {
   const itemCount = countTouched ? f.itemCount : (lineCount ? String(lineCount) : '');
   const itemWeight = (i) => (Number(i.grams) || 0) + (Number(i.mg) || 0) / 1000;
   const weight = Math.round(f.items.reduce((s, i) => s + itemWeight(i), 0) * 1000) / 1000;
+  // weight = net weight: the sum of the articles' "Weight incl. deduction". Gross weight is entered for the whole loan.
+  // Gross weight = total of "Weight incl. deduction"; Net weight = Gross weight - Stone weight (entered)
+  const grossTotal = weight;
+  const stoneTotal = Math.round(((Number(f.sgrams) || 0) + (Number(f.smg) || 0) / 1000) * 1000) / 1000;
+  const stoneOver = stoneTotal > 0 && stoneTotal >= grossTotal - 1e-9;
+  const netWeight = Math.max(0, Math.round((grossTotal - stoneTotal) * 1000) / 1000);
+  // A worked-out weight shown like the boxes you type in: [ 5 ] g [ 010 ] mg, read only
+  const wtBoxes = (w, label) => {
+    const total = Math.round((Number(w) || 0) * 1000);
+    return (
+      <div className="wt row-wt ro" aria-live="polite" aria-label={`${label}: ${wtText(total / 1000)}`}>
+        <input value={Math.floor(total / 1000)} readOnly tabIndex={-1} aria-hidden="true" />
+        <span>{t('g')}</span>
+        <input value={String(total % 1000).padStart(3, '0')} readOnly tabIndex={-1} aria-hidden="true" />
+        <span>{t('mg')}</span>
+      </div>
+    );
+  };
   const wtText = (w) => `${Math.floor(w)} ${t('g')} ${String(Math.round((w % 1) * 1000)).padStart(3, '0')} ${t('mg')}`;
 
   const setItem = (i, k, v) => setF({ ...f, items: f.items.map((x, j) => (j === i ? { ...x, [k]: v } : x)) });
-  const addItem = () => setF({ ...f, items: [...f.items, { description: '', qty: '1', grams: '', mg: '', photo: null }] });
-  const delItem = (i) => setF({ ...f, items: f.items.length > 1 ? f.items.filter((_, j) => j !== i) : [{ description: '', qty: '1', grams: '', mg: '', photo: null }] });
+  // a new line takes the type of the line above (most loans are all gold or all silver)
+  // + on a row: a new empty row right below it, with the same type
+  const insertItem = (i) => setF({ ...f, items: [...f.items.slice(0, i + 1), { metalType: f.items[i]?.metalType || types[0] || '', description: '', qty: '1', grams: '', mg: '', photo: null }, ...f.items.slice(i + 1)] });
+  const delItem = (i) => setF({ ...f, items: f.items.length > 1 ? f.items.filter((_, j) => j !== i) : [{ metalType: f.items[0]?.metalType || types[0] || '', description: '', qty: '1', grams: '', mg: '', photo: null }] });
   const setPeriod = (m) => setF({ ...f, redeemMonths: m, dueDate: m ? addMonths(f.loanDate, m) : f.dueDate });
   const setLoanDate = (e) => setF({ ...f, loanDate: e.target.value, dueDate: f.redeemMonths ? addMonths(e.target.value, f.redeemMonths) : f.dueDate });
 
@@ -183,16 +205,18 @@ export default function LoanForm() {
     const fail = (m) => { printAfter.current = false; setError(m); };
     if (!cust) return fail(t('Choose the customer'));
     if (f.items.some((i) => i.description.trim() && !(itemWeight(i) > 0))) return fail(t('Enter the weight of each article'));
+    if (stoneOver) return fail(t('Stone weight must be less than the gross weight'));
     if (!(weight > 0)) return fail(t('Enter the weight of the articles'));
     if (f.items.filter((i) => i.photo).length > 10) return fail(t('At most 10 article photos per loan'));
     setBusy(true); setError('');
     try {
       const r = await api(editId ? `/loans/${editId}` : '/loans', { method: editId ? 'PUT' : 'POST', body: {
-        loanNo: f.loanNo, customerId: cust.id, loanDate: f.loanDate, principal: Number(f.principal),
+        loanNo: f.loanNo, autoNo: !editId, customerId: cust.id, loanDate: f.loanDate, principal: Number(f.principal),
         interestRate: 0, grossWeight: Math.round(weight * 1000) / 1000,
         itemCount: Number(itemCount), approxValue: f.approxValue === '' ? null : Number(f.approxValue),
         redeemMonths: f.redeemMonths ? Number(f.redeemMonths) : null, dueDate: f.dueDate || null, remarks: f.remarks,
-        items: f.items.map((i) => ({ description: i.description, qty: Number(i.qty) || 1, weight: Math.round(itemWeight(i) * 1000) / 1000, photo: i.photo || null })),
+        items: f.items.map((i) => ({ metalType: i.metalType, description: i.description, qty: Number(i.qty) || 1, weight: Math.round(itemWeight(i) * 1000) / 1000, photo: i.photo || null })),
+        totalStone: stoneTotal > 0 ? stoneTotal : null,
       } });
       toast(t(editId ? 'Loan {no} updated' : 'Loan {no} created', { no: r.loanNo }));
       if (r.warning) toast(t(r.warning), 'error');
@@ -203,22 +227,24 @@ export default function LoanForm() {
       }
       if (printAfter.current) setPrintData({ ...receiptData(false), loanNo: r.loanNo });
       printAfter.current = false;
-      setF(EMPTY()); setCust(null); setCustInfo(null); setCountTouched(false); setSec('articles'); window.scrollTo(0, 0); loadNo();
+      setF(EMPTY()); setCust(null); setCustInfo(null); setCountTouched(false); window.scrollTo(0, 0); loadNo();
     } catch (x) { printAfter.current = false; setError(x.message); } finally { setBusy(false); }
   }
 
   const receiptData = (draft) => ({
     loanNo: f.loanNo, loanDate: f.loanDate, dueDate: f.dueDate, redeemMonths: f.redeemMonths,
     customer: custInfo && cust && custInfo.id === cust.id ? custInfo : cust,
-    items: f.items.map((i) => ({ description: i.description, qty: i.qty, weight: itemWeight(i), photo: i.photo })),
+    items: f.items.map((i) => ({ metalType: i.metalType, description: i.description, qty: i.qty, weight: itemWeight(i), photo: i.photo })),
+    totalStone: stoneTotal,
     totalWeight: weight, itemCount, approxValue: f.approxValue, principal: f.principal,
     words: Number(f.principal) > 0 ? inWords(f.principal) : '', remarks: f.remarks, draft,
   });
   const ready = !!cust && lineCount > 0 && f.items.every((i) => !i.description.trim() || itemWeight(i) > 0) && Number(f.principal) > 0;
 
   // Arrow keys in the article rows: Left/Right move between boxes (inside a box only once the cursor
-  // is at its start/end), Up/Down move to the same box in the row above/below.
-  const NAV = '.ap input, input[aria-label="Qty"], .row-wt input, .aph-btn, .x-btn, .add-btn';
+  // is at its start/end), Up/Down move to the same box in the row above/below
+  // (in the Type and Article boxes Up/Down open and move through their list instead).
+  const NAV = '.ap input, input[aria-label="Qty"], .row-wt input, .aph-btn, .add-btn, .x-btn';
   const onGridKey = (e) => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const k = e.key;
@@ -249,31 +275,22 @@ export default function LoanForm() {
     if (target.tagName === 'INPUT') target.select();
   };
 
-  const idx = LOAN_TABS.indexOf(sec);
   const tabs = [
     { id: 'articles', title: t('Pledged articles'), sub: t('Articles, weight & photos'), icon: 'gem',
       done: lineCount > 0 && f.items.every((i) => !i.description.trim() || itemWeight(i) > 0) },
     { id: 'amount', title: t('Loan amount & redemption'), sub: t('Amount & redemption date'), icon: 'rupee', done: Number(f.principal) > 0 },
     { id: 'summary', title: t('Summary'), sub: t('Check & print receipt'), icon: 'file', done: ready },
   ];
-  const doneCount = tabs.filter((x) => x.done).length;
-  // Left/right arrow keys move between tabs
-  const onTabKey = (e) => {
-    const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-    if (!d) return;
-    const next = LOAN_TABS[(idx + d + LOAN_TABS.length) % LOAN_TABS.length];
-    setSec(next);
-    setTimeout(() => document.getElementById(`tabbtn-${next}`)?.focus(), 0);
-  };
-  // An empty required field in the closed tab: open that tab (first one only), then show the browser's message
-  const onInvalid = (e) => {
-    printAfter.current = false;
-    if (invalidSeen.current) return;
-    invalidSeen.current = true;
-    setTimeout(() => { invalidSeen.current = false; }, 300);
-    const id = e.target.closest('[data-sec]')?.dataset.sec;
-    if (id && id !== sec) { setSec(id); setTimeout(() => e.target.reportValidity(), 50); }
-  };
+  // Section heading: number, icon, title, and a green tick once that part is filled in
+  const secHead = (x, n) => (
+    <>
+      <span className={`loan-sec-ic${x.done ? ' ok' : ''}`}><Icon name={x.done ? 'check' : x.icon} size={16} /></span>
+      <span><small>{n}.</small> {x.title}</span>
+      <em>{x.done ? t('Completed') : x.sub}</em>
+    </>
+  );
+  // An empty required box stops the save: the browser shows its message there; do not print afterwards
+  const onInvalid = () => { printAfter.current = false; };
 
   if (editId && !isAdmin) {
     return (
@@ -295,7 +312,9 @@ export default function LoanForm() {
         {can('loans.list') && <Link className="btn light" to="/loans"><Icon name="list" size={16} /> {t('Loan List')}</Link>}
       </PageHeader>
       <form className="company" ref={formRef} onSubmit={save} onInvalidCapture={onInvalid}>
-        <div className="panel">
+        {/* Wide screens: customer on the left, the loan tabs on the right; narrow screens: one under the other */}
+        <div className="loan-split">
+        <div className="panel loan-left">
           <h3 className="sec">{t('Customer')}</h3>
           <div className="form">
             <div className="field">
@@ -307,65 +326,97 @@ export default function LoanForm() {
           {noWeights && <p className="warn-txt">{t('Article weights were not stored for this loan. Enter the weight of each article again.')}</p>}
         </div>
 
-        <div className="panel tab-card">
-          <div className="form-tabs n3" role="tablist" aria-label={t('Loan details')} onKeyDown={onTabKey}>
-            {tabs.map((x, i) => (
-              <button key={x.id} id={`tabbtn-${x.id}`} type="button" role="tab" aria-selected={sec === x.id} aria-controls={`tab-${x.id}`}
-                      tabIndex={sec === x.id ? 0 : -1} className={`ftab ${sec === x.id ? 'on' : ''}`} onClick={() => setSec(x.id)}>
-                <span className="ftab-ic"><Icon name={x.icon} size={17} />{x.done && <span className="ftab-tick"><Icon name="check" size={14} /></span>}</span>
-                <span className="ftab-txt">
-                  <strong><small>{i + 1}.</small> {x.title}</strong>
-                  <em className={x.done ? 'ok' : ''}>{x.done ? t('Completed') : x.sub}</em>
-                </span>
-              </button>
-            ))}
+        {/* Pledged articles, Loan amount & redemption and Summary on one page, one section under another */}
+        <div className="panel loan-main">
+          {/* heading line: section title on the left, Loan No and Loan date on the right (saves a row) */}
+          <div className="loan-sec-bar">
+            <h3 className="loan-sec">{secHead(tabs[0], 1)}</h3>
+            <div className="form loan-no">
+              {editId
+                ? <label>{t('Loan No *')}<input value={f.loanNo} onChange={set('loanNo', (v) => v.slice(0, 20))} required /></label>
+                : <label><span>{t('Loan No')} <small className="muted-cell">({t('auto')})</small></span>
+                    <input value={f.loanNo} readOnly tabIndex={-1} className="total-wt" placeholder="…"
+                           title={t('Given automatically when the loan is saved')} /></label>}
+              <label>{t('Loan date *')}<input type="date" value={f.loanDate} onChange={setLoanDate} max={today()} required /></label>
+            </div>
           </div>
-          <div className="ftab-progress" role="progressbar" aria-label={t('Completed')} aria-valuemin={0} aria-valuemax={tabs.length} aria-valuenow={doneCount}>
-            <i style={{ width: `${(doneCount / tabs.length) * 100}%` }} />
-          </div>
-
-          <div id="tab-articles" role="tabpanel" aria-labelledby="tabbtn-articles" className="tab-pane" data-sec="articles" hidden={sec !== 'articles'}>
-          <div className="form loan-no">
-            <label>{t('Loan No *')}<input value={f.loanNo} onChange={set('loanNo', (v) => v.slice(0, 20))} required /></label>
-            <label>{t('Loan date *')}<input type="date" value={f.loanDate} onChange={setLoanDate} max={today()} required /></label>
-          </div>
-          <div className="items-grid" onKeyDown={onGridKey}>
-            <div className="items-head"><span>#</span><span>{t('Article description')}</span><span>{t('Qty')}</span><span>{t('Weight incl. deduction *')}</span><span className="items-ph">{t('Photo')}</span><span /><span /></div>
+          <div id="tab-articles" className="loan-part" data-sec="articles">
+          {/* Pledged articles as a table: one row per article, one cell per box; "Add article" below the last row */}
+          <div className="items-grid tbl" onKeyDown={onGridKey} role="table" aria-label={t('Pledged articles')}>
+            <div className="items-head" role="row">
+              <span className="tc c" role="columnheader">#</span><span className="tc" role="columnheader">{t('Type')}</span>
+              <span className="tc" role="columnheader">{t('Article description')}</span><span className="tc c" role="columnheader">{t('Qty')}</span>
+              <span className="tc" role="columnheader">{t('Weight incl. deduction *')}</span><span className="tc c" role="columnheader">{t('Photo')}</span>
+              <span className="tc" role="columnheader"><span className="sr-only">{t('Remove')}</span></span>
+            </div>
             {f.items.map((it, i) => (
-              <div className="items-row" key={i}>
-                <span className="muted-cell">{i + 1}</span>
-                <ArticlePick value={it.description} onChange={(v) => setItem(i, 'description', v)} articles={articles} setArticles={setArticles}
-                             placeholder={t('e.g. Dollar chain - 1')} label={t('Article description')} required={i === 0 || itemWeight(it) > 0} />
-                <input value={it.qty} onChange={(e) => setItem(i, 'qty', digits(e.target.value, 3))} inputMode="numeric" aria-label={t('Qty')} />
-                <div className="wt row-wt">
-                  <input value={it.grams} onChange={(e) => setItem(i, 'grams', digits(e.target.value, 5))} inputMode="numeric" placeholder="0"
-                         aria-label={t('Grams')} required={i === 0 || !!it.description.trim()} />
-                  <span>{t('g')}</span>
-                  <input value={it.mg} onChange={(e) => setItem(i, 'mg', digits(e.target.value, 3))} inputMode="numeric" placeholder="000" aria-label={t('Milligrams')} />
-                  <span>{t('mg')}</span>
+              <div className="items-row" key={i} role="row">
+                <div className="tc c muted-cell" role="cell">{i + 1}</div>
+                <div className="tc" role="cell">
+                  <ArticlePick kind="type" value={it.metalType || ''} onChange={(v) => setItem(i, 'metalType', v.slice(0, 30))} articles={types} setArticles={setTypes}
+                               placeholder={t('e.g. Gold')} label={t('Type')} required={i === 0 || !!it.description.trim()} />
                 </div>
-                <ArticlePhoto value={it.photo} onChange={(v) => setItem(i, 'photo', v)} title={it.description || t('Article {n}', { n: i + 1 })} />
-                <button type="button" className="x-btn" onClick={() => delItem(i)} aria-label={t('Remove')}><Icon name="x" size={16} /></button>
-                {i === f.items.length - 1
-                  ? <button type="button" className="add-btn" onClick={addItem} title={t('Add article')} aria-label={t('Add article')}><Icon name="plus" size={18} /></button>
-                  : <span />}
+                <div className="tc" role="cell">
+                  <ArticlePick value={it.description} onChange={(v) => setItem(i, 'description', v)} articles={articles} setArticles={setArticles}
+                               placeholder={t('e.g. Dollar chain - 1')} label={t('Article description')} required={i === 0 || itemWeight(it) > 0} />
+                </div>
+                <div className="tc" role="cell">
+                  <input value={it.qty} onChange={(e) => setItem(i, 'qty', digits(e.target.value, 3))} inputMode="numeric" aria-label={t('Qty')} className="c" />
+                </div>
+                <div className="tc" role="cell" data-label={t('Weight')}>
+                  <div className="wt row-wt">
+                    <input value={it.grams} onChange={(e) => setItem(i, 'grams', digits(e.target.value, 5))} inputMode="numeric" placeholder="0"
+                           aria-label={t('Grams')} required={i === 0 || !!it.description.trim()} />
+                    <span>{t('g')}</span>
+                    <input value={it.mg} onChange={(e) => setItem(i, 'mg', digits(e.target.value, 3))} inputMode="numeric" placeholder="000" aria-label={t('Milligrams')} />
+                    <span>{t('mg')}</span>
+                  </div>
+                </div>
+                <div className="tc c" role="cell">
+                  <ArticlePhoto value={it.photo} onChange={(v) => setItem(i, 'photo', v)} title={it.description || t('Article {n}', { n: i + 1 })} />
+                </div>
+                <div className="tc c" role="cell">
+                  <button type="button" className="add-btn" onClick={() => insertItem(i)} aria-label={t('Add article')} title={t('Add article')}><Icon name="plus" size={16} /></button>
+                  <button type="button" className="x-btn" onClick={() => delItem(i)} aria-label={t('Remove')} title={t('Remove')}><Icon name="x" size={16} /></button>
+                </div>
               </div>
             ))}
+            {/* Rows under the Weight incl. deduction column: Gross (auto total), Stone (entered), Net = Gross - Stone */}
+            <div className="items-total net" role="row">
+              <div className="tc tl" role="cell">{t('Gross weight')}</div>
+              <div className="tc" role="cell">{wtBoxes(grossTotal, t('Gross weight'))}</div>
+              <div className="tc" role="cell" />
+            </div>
+            <div className="items-total" role="row">
+              <div className="tc tl" role="cell">{t('Stone weight')}</div>
+              <div className="tc" role="cell">
+                <div className={`wt row-wt stone-wt${stoneOver ? ' bad' : ''}`}>
+                  <input value={f.sgrams} onChange={set('sgrams', (v) => digits(v, 5))} inputMode="numeric" placeholder="0" aria-label={t('Stone weight grams')} />
+                  <span>{t('g')}</span>
+                  <input value={f.smg} onChange={set('smg', (v) => digits(v, 3))} inputMode="numeric" placeholder="000" aria-label={t('Stone weight milligrams')} />
+                  <span>{t('mg')}</span>
+                </div>
+              </div>
+              <div className="tc" role="cell" />
+            </div>
+            <div className="items-total net" role="row">
+              <div className="tc tl" role="cell">{t('Net weight')}</div>
+              <div className="tc" role="cell">{wtBoxes(netWeight, t('Net weight'))}</div>
+              <div className="tc" role="cell" />
+            </div>
+            {stoneOver && <p className="items-warn">{t('Stone weight must be less than the gross weight')}</p>}
           </div>
 
-          <div className="form three" style={{ marginTop: 16 }}>
-            <label>{t('Total weight')}
-              <input value={wtText(weight)} readOnly tabIndex={-1} className="total-wt" aria-live="polite" />
-            </label>
+          </div>
+
+          <h3 className="loan-sec">{secHead(tabs[1], 2)}</h3>
+          <div id="tab-amount" className="loan-part" data-sec="amount">
+          {/* one row: No. of articles, Approx. value, Loan amount, redemption period, redemption date */}
+          <div className="form five six">
             <label>{t('No. of articles (urupadi) *')}
               <input value={itemCount} onChange={(e) => { setCountTouched(true); setF({ ...f, itemCount: digits(e.target.value, 4) }); }} inputMode="numeric" required />
             </label>
             <label>{t('Approx. value of articles (₹)')}<input value={f.approxValue} onChange={set('approxValue', money)} inputMode="decimal" placeholder="70000" /></label>
-          </div>
-          </div>
-
-          <div id="tab-amount" role="tabpanel" aria-labelledby="tabbtn-amount" className="tab-pane" data-sec="amount" hidden={sec !== 'amount'}>
-          <div className="form three">
             <label>{t('Loan amount (₹) *')}<input value={f.principal} onChange={set('principal', money)} inputMode="decimal" required placeholder="68000" /></label>
             <label>{t('Agreed redemption period')}
               <select value={f.redeemMonths} onChange={(e) => setPeriod(e.target.value)}>
@@ -375,13 +426,18 @@ export default function LoanForm() {
             </label>
             <label>{t('Agreed redemption date')}<input type="date" value={f.dueDate} min={f.loanDate}
               onChange={(e) => setF({ ...f, dueDate: e.target.value, redeemMonths: '' })} /></label>
-            {f.principal && <p className="hint span3 words">{inr(f.principal)} · {inWords(f.principal)}</p>}
-            {overValue && <p className="hint span3 warn-txt">{t('Loan amount is more than the approximate value of the articles.')}</p>}
-            <label className="span3">{t('Remarks')}<input value={f.remarks} onChange={set('remarks')} maxLength={250} /></label>
+            {/* Renewal date: worked out from the loan date (+ 11 months), read only */}
+            <label>{t('Renewal date')}<input type="date" value={addMonths(f.loanDate, 11)} readOnly tabIndex={-1} className="total-wt"
+              title={t('Loan date + 11 months')} /></label>
+            {f.principal && <p className="hint span-all words">{inr(f.principal)} · {inWords(f.principal)}</p>}
+            {overValue && <p className="hint span-all warn-txt">{t('Loan amount is more than the approximate value of the articles.')}</p>}
+            <label className="span-all">{t('Remarks')}<input value={f.remarks} onChange={set('remarks')} maxLength={250} /></label>
           </div>
           </div>
 
-          <div id="tab-summary" role="tabpanel" aria-labelledby="tabbtn-summary" className="tab-pane" data-sec="summary" hidden={sec !== 'summary'}>
+          {/* Summary: title, status and Print on one line */}
+          <div className="loan-sec-bar sum">
+            <h3 className="loan-sec">{secHead(tabs[2], 3)}</h3>
             <div className="sum-bar">
               <span className={ready ? 'sum-ok' : 'sum-warn'}>
                 <Icon name={ready ? 'check' : 'alert'} size={16} />
@@ -389,19 +445,9 @@ export default function LoanForm() {
               </span>
               <button type="button" className="btn ghost-2" onClick={() => setPrintData(receiptData(true))}><Icon name="file" size={16} /> {t('Print')}</button>
             </div>
-            {sec === 'summary' && <ReceiptPaper><LoanReceipt data={receiptData(true)} company={company} wt={wtText} /></ReceiptPaper>}
           </div>
 
-          <div className="tab-nav">
-            <button type="button" className="btn step-btn prev" disabled={idx <= 0} onClick={() => setSec(LOAN_TABS[idx - 1])}>
-              <Icon name="chevL" size={16} /> {t('Previous')}</button>
-            <span className="step-dots" aria-label={t('Step {n} of {total}', { n: idx + 1, total: LOAN_TABS.length })}>
-              {LOAN_TABS.map((x, i) => <i key={x} className={i === idx ? 'on' : i < idx ? 'past' : ''} />)}
-              <em>{t('Step {n} of {total}', { n: idx + 1, total: LOAN_TABS.length })}</em>
-            </span>
-            <button type="button" className="btn step-btn next" disabled={idx >= LOAN_TABS.length - 1} onClick={() => setSec(LOAN_TABS[idx + 1])}>
-              {t('Next')} <Icon name="chevR" size={16} /></button>
-          </div>
+        </div>
         </div>
 
         {error && <div className="error">{error}</div>}

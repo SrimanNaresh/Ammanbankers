@@ -10,6 +10,7 @@ import LoanReceipt from '../components/LoanReceipt.jsx';
 import ReceiptPaper from '../components/ReceiptPaper.jsx';
 import PrintReceipt from '../components/PrintReceipt.jsx';
 import { inWords } from '../words.js';
+import CustomerAvatar from '../components/CustomerAvatar.jsx';
 
 const d = (x) => (x ? new Date(x).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
 const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
@@ -18,8 +19,8 @@ const iso = (x) => (x ? new Date(x).toISOString().slice(0, 10) : '');
 // Saved loan -> the data the pledge receipt shows
 const toReceipt = (l) => ({
   loanNo: l.loanNo, loanDate: iso(l.loanDate), dueDate: iso(l.dueDate), redeemMonths: l.redeemMonths, customer: l.customer,
-  items: l.items.map((i) => ({ description: i.description, qty: i.qty, weight: i.weight, photo: i.photo })),
-  totalWeight: l.grossWeight, itemCount: l.itemCount, approxValue: l.approxValue, principal: l.principal,
+  items: l.items.map((i) => ({ metalType: i.metalType, description: i.description, qty: i.qty, weight: i.weight, photo: i.photo })),
+  totalWeight: l.grossWeight, totalStone: l.totalStone, itemCount: l.itemCount, approxValue: l.approxValue, principal: l.principal,
   words: Number(l.principal) > 0 ? inWords(l.principal) : '', remarks: l.remarks, draft: false,
 });
 
@@ -134,7 +135,7 @@ export default function LoanList() {
                 <tr key={l.id} className="clickable" onClick={() => setView(l.id)}>
                   <td><strong className="code">{l.loanNo}</strong></td>
                   <td>{d(l.loanDate)}</td>
-                  <td><div className="two-line"><strong>{l.customerName}</strong><small>{[l.code, l.mobile].filter(Boolean).join(' · ')}</small></div></td>
+                  <td><div className="with-av"><CustomerAvatar id={l.customerId} name={l.customerName} hasPhoto={!!l.hasPhoto} /><div className="two-line"><strong>{l.customerName}</strong><small>{[l.code, l.mobile].filter(Boolean).join(' · ')}</small></div></div></td>
                   <td><div className="two-line art-cell"><span title={l.articles || ''}>{l.articles || '—'}</span>{l.itemCount ? <small>{t('{n} articles', { n: l.itemCount })}</small> : null}</div></td>
                   <td className="r nowrap">{wt(l.grossWeight)}</td>
                   <td className="r nowrap"><strong>{inr(l.principal)}</strong></td>

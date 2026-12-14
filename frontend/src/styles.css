@@ -446,8 +446,8 @@ table.grid tbody tr:hover { background: #fafbff; }
 .items-grid { display: grid; gap: 8px; }
 .items-head, .items-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) 80px 34px; gap: 10px; align-items: center; }
 .items-head { font-size: 12.5px; font-weight: 600; color: #475569; }
-.items-row input { padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: 14px; min-width: 0; width: 100%; }
-.items-row input:focus { outline: 2px solid var(--blue); border-color: transparent; }
+.items-row input, .items-total input { padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: 14px; min-width: 0; width: 100%; }
+.items-total input:focus, .items-row input:focus { outline: 2px solid var(--blue); border-color: transparent; }
 .x-btn { width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 8px; background: #fdf2f4; color: var(--red); cursor: pointer; }
 .add-row { justify-self: start; }
 .wt { display: flex; align-items: center; gap: 6px; }
@@ -485,8 +485,9 @@ table.grid tbody tr:hover { background: #fafbff; }
 }
 
 /* ---------- horizontal form tabs (stepper style) ---------- */
-.panel.tab-card { padding: 0; overflow: hidden; }
-.form-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 12px; background: #f1f5f9; }
+.panel.tab-card { padding: 0; } /* no overflow:hidden: dropdowns (article list) must show past the card's edge */
+.form-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 12px; background: #f1f5f9;
+  border-top-left-radius: inherit; border-top-right-radius: inherit; }
 .ftab { position: relative; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid transparent; border-radius: 14px;
   background: transparent; cursor: pointer; font: inherit; text-align: left; color: #475569; transition: background .15s, box-shadow .15s, transform .15s; min-width: 0; }
 .ftab:hover { background: #fff; border-color: #e2e8f0; box-shadow: 0 2px 8px rgba(15,23,42,.06); }
@@ -683,23 +684,25 @@ table.grid tbody tr:hover { background: #fafbff; }
   .items-row input { padding: 8px 8px; }
 }
 
-/* Article row: description | qty | weight (g + mg) | photo | remove | add */
-.items-head, .items-row { grid-template-columns: 28px minmax(0, 1fr) 70px 190px 38px 32px 32px; }
+/* Article row: type | description | qty | weight (g + mg) | photo | remove | add */
+.items-head, .items-row { grid-template-columns: 28px 150px minmax(0, 1fr) 70px 190px 38px 32px 32px; }
+.items-row .ap-menu { min-width: 240px; }
 .row-wt { gap: 5px; }
 .row-wt input { flex: 1 1 0; text-align: right; }
 .row-wt span { font-size: 13px; }
 .total-wt { background: #f8fafc !important; font-weight: 600; color: var(--text); cursor: default; }
 @media (max-width: 640px) {
-  /* Two lines per article: description on top, qty / weight / photo / buttons below */
+  /* Per article: type, then description, then qty / weight / photo / buttons */
   .items-head { display: none; }
-  .items-row { grid-template-columns: 46px minmax(0, 1fr) 34px 30px 30px; grid-template-areas: "no desc desc desc desc" "qty wt ph x add"; row-gap: 8px; padding-bottom: 10px; border-bottom: 1px dashed #e2e8f0; }
+  .items-row { grid-template-columns: 46px minmax(0, 1fr) 34px 30px 30px; grid-template-areas: "no type type type type" ". desc desc desc desc" "qty wt ph x add"; row-gap: 8px; padding-bottom: 10px; border-bottom: 1px dashed #e2e8f0; }
   .items-row > :nth-child(1) { grid-area: no; }
-  .items-row > :nth-child(2) { grid-area: desc; }
-  .items-row > :nth-child(3) { grid-area: qty; }
-  .items-row > :nth-child(4) { grid-area: wt; }
-  .items-row > :nth-child(5) { grid-area: ph; }
-  .items-row > :nth-child(6) { grid-area: x; }
-  .items-row > :nth-child(7) { grid-area: add; }
+  .items-row > :nth-child(2) { grid-area: type; }
+  .items-row > :nth-child(3) { grid-area: desc; }
+  .items-row > :nth-child(4) { grid-area: qty; }
+  .items-row > :nth-child(5) { grid-area: wt; }
+  .items-row > :nth-child(6) { grid-area: ph; }
+  .items-row > :nth-child(7) { grid-area: x; }
+  .items-row > :nth-child(8) { grid-area: add; }
 }
 
 /* Customer search box: one border only, focus ring on the whole box */
@@ -730,8 +733,17 @@ table.grid tbody tr:hover { background: #fafbff; }
 .pd-photo { flex: 0 0 76px; width: 76px; height: 92px; border-radius: 8px; overflow: hidden; background: #eef2ff; border: 1px solid #c7d2fe; display: grid; place-items: center; }
 .pd-photo img { width: 100%; height: 100%; object-fit: cover; }
 .pd-photo span { font-size: 30px; font-weight: 700; color: #4338ca; }
+.pd-ph { flex: 0 0 76px; display: grid; gap: 6px; justify-items: center; }
+button.pd-photo { padding: 0; font: inherit; cursor: pointer; }
+button.pd-photo:disabled { cursor: default; }
+button.pd-photo.busy { opacity: .55; }
+.pd-ph-acts { display: flex; gap: 4px; }
+.pd-ph-acts button { width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 1px solid #bfdbfe; border-radius: 6px; background: #eff6ff; color: #1d4ed8; cursor: pointer; }
+.pd-ph-acts button:hover { background: #dbeafe; }
+.pd-ph-acts button.del { border-color: #fecdd3; background: #fdf2f4; color: #be123c; }
+.pd-ph-acts button:disabled { opacity: .5; cursor: default; }
 .pd-item.empty strong { color: #94a3b8; font-weight: 500; }
-@media (max-width: 640px) { .pd-body { flex-direction: column; padding: 12px; } .pd-photo { width: 64px; height: 76px; flex-basis: auto; } }
+@media (max-width: 640px) { .pd-body { flex-direction: column; padding: 12px; } .pd-photo { width: 64px; height: 76px; flex-basis: auto; } .pd-ph { flex-basis: auto; justify-items: start; } }
 .pd-edit { font-size: 12.5px; font-weight: 600; color: var(--blue); text-decoration: none; padding: 4px 10px; border-radius: 999px; border: 1px solid #bfdbfe; background: #fff; }
 .pd-edit:hover { background: #eff6ff; }
 /* Pledger details: fold / unfold */
@@ -904,3 +916,220 @@ button.photo-box:focus-visible { outline: 2px solid var(--blue); outline-offset:
   .modal-foot > .grow { display: none; }
   .modal-foot > .btn { flex: 1 1 auto; justify-content: center; }
 }
+
+/* Customer photo in the Customer and Loan lists */
+.with-av { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.cav { flex: 0 0 36px; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; overflow: hidden;
+  background: #eef2ff; color: #4338ca; font-weight: 700; font-size: 15px; border: 1px solid #c7d2fe; padding: 0; }
+button.cav { cursor: zoom-in; }
+.cav img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo-box.view { cursor: default; }
+.photo-note { display: block; max-width: 130px; text-align: center; font-size: 11.5px; line-height: 1.3; }
+
+/* Pledged articles as a table (loan form): header row, a cell per box, lines between rows and cells */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.items-grid.tbl { gap: 0; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; }
+.tbl .items-head, .tbl .items-row, .tbl .items-total { grid-template-columns: 40px minmax(92px, 130px) minmax(120px, 1fr) 56px minmax(176px, 200px) 50px 76px; gap: 0; align-items: stretch; }
+/* the two total rows under the table: label across the first columns, value under Weight incl. deduction */
+.tbl .items-total { display: grid; border-top: 1px solid #cbd5e1; background: #f8fafc; }
+.tbl .items-total + .items-total { border-top-color: #e2e8f0; }
+.tbl .items-total .tl { grid-column: 1 / 5; justify-content: flex-end; font-weight: 700; color: #334155; font-size: 13.5px; border-left: 0; }
+.tbl .items-total .tc:last-child { grid-column: 6 / 8; }
+.tbl .items-total.net .total-wt { width: 100%; padding: 8px 11px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: 14px; text-align: right; }
+.items-warn { margin: 0; padding: 6px 12px; color: var(--red); font-size: 13px; background: #fff5f6; border-top: 1px solid #fecdd3; }
+.row-wt.bad input { border-color: var(--red); background: #fff5f6; }
+.tbl .items-head { background: #f1f5f9; border-bottom: 1px solid #cbd5e1; border-radius: 10px 10px 0 0; font-size: 12.5px; font-weight: 700; color: #334155; }
+.tbl .tc { display: flex; align-items: center; min-width: 0; padding: 6px 8px; border-left: 1px solid #e2e8f0; }
+.tbl .items-head .tc { padding: 9px 10px; border-left-color: #cbd5e1; }
+.tbl .tc:first-child { border-left: 0; }
+.tbl .tc.c { justify-content: center; }
+.tbl .tc > .ap, .tbl .tc > input, .tbl .tc > .row-wt { flex: 1; min-width: 0; }
+.tbl .items-row + .items-row { border-top: 1px solid #e2e8f0; }
+.tbl .items-row:nth-child(odd) { background: #fafbfc; }
+.tbl .items-row:hover { background: #f5f8ff; }
+.tbl input.c { text-align: center; }
+.items-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border-top: 1px solid #cbd5e1; background: #f8fafc; border-radius: 0 0 10px 10px; font-size: 13px; }
+.add-row { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px dashed #6ee7b7; border-radius: 8px; background: #ecfdf5; color: #047857; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.add-row:hover { background: #d1fae5; }
+@media (max-width: 640px) {
+  /* phone: each article is a block of its own; type + photo + remove on top, description, then qty and weight */
+  .tbl .items-row { grid-template-columns: 34px 64px minmax(0, 1fr) 46px 46px; grid-template-areas: "no type type ph x" "no desc desc desc desc" "no qty wt wt wt";
+    grid-template-columns: 34px 64px minmax(0, 1fr) 46px 76px;
+    row-gap: 0; padding: 4px 0; border-bottom: 0; }
+  .tbl .tc { border-left: 0; padding: 4px 6px; }
+  .tbl .items-row > :nth-child(1) { grid-area: no; }
+  .tbl .items-row > :nth-child(2) { grid-area: type; }
+  .tbl .items-row > :nth-child(3) { grid-area: desc; }
+  .tbl .items-row > :nth-child(4) { grid-area: qty; }
+  .tbl .items-row > :nth-child(5) { grid-area: wt; }
+  .tbl .items-row > :nth-child(6) { grid-area: ph; }
+  .tbl .items-row > :nth-child(7) { grid-area: x; }
+  .tbl .items-total { grid-template-columns: 92px minmax(0, 1fr); }
+  .tbl .items-total .tl { grid-column: 1; justify-content: flex-start; }
+  .tbl .items-total .tc:last-child { display: none; }
+  .tbl .tc[data-label]::before { content: attr(data-label); flex: 0 0 44px; font-size: 11.5px; color: #64748b; }
+  .items-foot { flex-wrap: wrap; }
+}
+/* compact total rows (Gross / Stone / Net weight) under the articles table */
+.tbl .items-total .tc { padding-top: 3px; padding-bottom: 3px; }
+.tbl .items-total input, .tbl .items-total.net .total-wt { padding: 4px 10px; font-size: 13.5px; }
+.tbl .items-total .tl { font-size: 13px; }
+/* row buttons: + (add a row below) before x (remove); worked-out weights shown as read-only g / mg boxes */
+.tbl .items-row .tc:last-child { gap: 6px; }
+.row-wt.ro input { background: #f8fafc; color: var(--text); font-weight: 600; cursor: default; }
+.row-wt.ro input:focus { outline: none; }
+
+/* Loan form: customer details on the left, Pledged articles / Loan amount / Summary tabs on the right */
+.loan-split { display: grid; gap: 16px; align-items: start; min-width: 0; }
+.loan-split > * { min-width: 0; margin: 0; }
+/* from 1500 px screens: room for the 280 px side menu, the customer column and the article table */
+@media (min-width: 1500px) {
+  .loan-split { grid-template-columns: minmax(300px, 350px) minmax(0, 1fr); }
+  .company .loan-left { padding: 16px; }
+  .loan-left .pd-body { flex-direction: column; align-items: stretch; padding: 12px; }
+  .loan-left .pd-ph { justify-items: start; flex-basis: auto; }
+  .loan-left .pd-grid { grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+  .loan-left .pd-sum { display: none; }
+  .loan-left .pd-docs { margin-left: 0; width: 100%; flex-wrap: wrap; }
+  .loan-left .cust-chosen { flex-wrap: wrap; }
+  /* the tab steps are narrower here: hide the small line under each title */
+  .loan-split .tab-card .ftab-txt em { display: none; }
+}
+/* Loan form: Pledged articles, Loan amount & redemption and Summary as sections of one panel */
+.loan-sec { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 0 0 10px; border-bottom: 1px solid #e2e8f0;
+  font-size: 15.5px; font-weight: 700; color: #1e293b; }
+.loan-sec small { color: #94a3b8; font-size: 13px; }
+.loan-sec em { margin-left: auto; font-style: normal; font-size: 12.5px; font-weight: 500; color: #64748b; }
+.loan-sec-ic { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: #eef2ff; color: #1f3b70; flex-shrink: 0; }
+.loan-sec-ic.ok { background: #d1fae5; color: #047857; }
+.loan-sec-ic.ok + span + em { color: #059669; font-weight: 600; }
+.loan-part + .loan-sec { margin-top: 26px; }
+/* Customer details is always open: its heading is a plain title; the table ends with the Net weight row */
+.pd-head, .pd-head:hover { cursor: default; background: #f8fafc; }
+.tbl > :last-child { border-radius: 0 0 10px 10px; }
+/* five boxes in one row on wide screens (loan form); 3 / 2 / 1 per row as the screen gets smaller.
+   A long label may wrap to two lines: the box stays at the bottom so all boxes in a row line up. */
+.form.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.form.five > label:not(.span-all) { grid-template-rows: 1fr auto; }
+.form.five .span-all { grid-column: 1 / -1; }
+@media (max-width: 1190px) { .form.five { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .form.five { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .form.five { grid-template-columns: 1fr; } }
+/* compact article rows: smaller boxes and buttons, less cell padding */
+.tbl .items-row .tc { padding-top: 3px; padding-bottom: 3px; }
+.tbl .items-row input { padding: 5px 10px; font-size: 13.5px; }
+.tbl .items-row .ap input { padding-right: 30px; }
+.tbl .items-row .aph-btn { width: 30px; height: 30px; }
+.tbl .items-row .add-btn, .tbl .items-row .x-btn { width: 28px; height: 28px; }
+/* narrow tables (small tablets, and 901-1100 px screens where the side menu takes room): tighter columns so the row still fits */
+@media (min-width: 641px) and (max-width: 760px), (min-width: 901px) and (max-width: 1100px) {
+  .tbl .items-head, .tbl .items-row, .tbl .items-total { grid-template-columns: 32px minmax(78px, 110px) minmax(84px, 1fr) 46px minmax(140px, 176px) 42px 66px; }
+  .tbl .items-head .tc { padding: 8px 6px; font-size: 12px; }
+  .tbl .items-row .tc { padding-left: 4px; padding-right: 4px; }
+  .tbl .items-row input { padding-left: 7px; padding-right: 7px; }
+  .tbl .items-row .ap input { padding-right: 26px; }
+  .tbl .items-row .tc:last-child { gap: 4px; }
+  .tbl .row-wt { gap: 3px; }
+}
+
+/* ===== Loan form: compact, so the whole form fits on one screen ===== */
+/* section heading line with extra items on the right (Loan No / Loan date, or Summary status + Print) */
+.loan-sec-bar { display: flex; align-items: center; gap: 12px 18px; flex-wrap: wrap; margin: 0 0 10px; padding: 0 0 8px; border-bottom: 1px solid #e2e8f0; }
+.loan-sec-bar .loan-sec { flex: 1 1 auto; margin: 0; padding: 0; border: 0; }
+.loan-sec-bar .form.loan-no { display: flex; gap: 14px; margin: 0; }
+.loan-sec-bar .form.loan-no label { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.loan-sec-bar .form.loan-no input { width: 150px; padding: 6px 10px; }
+.loan-sec-bar.sum .loan-sec em { display: none; }
+.loan-sec-bar .sum-bar { margin: 0; flex: 0 1 auto; }
+.loan-sec-bar .sum-bar > span { padding: 6px 10px; }
+.loan-sec-bar .sum-bar .btn { padding: 7px 14px; }
+.loan-main .loan-sec-ic { width: 28px; height: 28px; }
+.loan-main .loan-sec { font-size: 15px; }
+.loan-part + .loan-sec, .loan-part + .loan-sec-bar { margin-top: 16px; }
+/* smaller boxes and gaps */
+.company .loan-main, .company .loan-left { padding: 14px 18px 16px; }
+.loan-main .form { gap: 10px 14px; }
+.loan-main .form label { gap: 4px; font-size: 12.5px; }
+.loan-main .form input, .loan-main .form select { padding: 7px 10px; font-size: 14px; }
+.loan-main .hint { margin: 0; }
+.loan-split { gap: 14px; }
+.content:has(.loan-split) .hero { padding-top: 10px; padding-bottom: 10px; }
+.content:has(.loan-split) .hero h1 { font-size: 22px; }
+.company:has(.loan-split) .form-actions.sticky { padding-top: 10px; }
+/* side by side: the customer column stays in view and scrolls on its own if it is taller than the screen */
+@media (min-width: 1500px) {
+  /* the column stays in view; only the Customer details card scrolls, so the customer search list is never cut off */
+  .loan-left { position: sticky; top: 62px; max-height: calc(100vh - 140px); display: flex; flex-direction: column; overflow: visible; }
+  .loan-left > .form { flex: 0 0 auto; position: relative; z-index: 5; }
+  .loan-left > .pd { flex: 0 1 auto; min-height: 120px; overflow-y: auto; scrollbar-width: thin; }
+  .loan-left > .pd .pd-head { position: sticky; top: 0; z-index: 1; }
+  .loan-left .pd-photo { width: 64px; height: 76px; flex-basis: auto; }
+  /* photo beside the details, not above them, so the column is shorter */
+  .loan-left .pd-body { flex-direction: row; align-items: flex-start; gap: 12px; padding: 10px; }
+  .loan-left .pd-ph { flex: 0 0 64px; }
+  .loan-left .pd-grid { gap: 8px 10px; }
+  .loan-left .pd-item strong { font-size: 13px; }
+  .loan-left .form { gap: 8px; }
+  .loan-left h3.sec { margin-bottom: 8px; }
+}
+@media (max-width: 640px) {
+  .loan-sec-bar .form.loan-no { width: 100%; }
+  .loan-sec-bar .form.loan-no label { flex: 1; flex-direction: column; align-items: stretch; gap: 4px; }
+  .loan-sec-bar .form.loan-no input { width: 100%; }
+}
+
+/* ===== Customer details card: photo band on top, grouped label / value rows ===== */
+.pd-top { display: flex; gap: 14px; align-items: center; padding: 12px 14px; background: linear-gradient(135deg, #f5f7ff, #eef6ff); border-bottom: 1px solid #e2e8f0; }
+.pd-top .pd-ph { flex: 0 0 auto; justify-items: center; }
+.pd-top .pd-photo { width: 72px; height: 86px; border-radius: 10px; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(15, 23, 42, .18); }
+.pd-facts { display: grid; gap: 6px; min-width: 0; align-content: center; }
+.pd-facts > span { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #334155; min-width: 0; overflow-wrap: anywhere; }
+.pd-facts > span .ic { color: #64748b; flex-shrink: 0; }
+.pd-facts .pd-gender { font-size: 14px; font-weight: 700; color: #1e293b; }
+.pd-facts .pd-idno { font-weight: 700; letter-spacing: .05em; color: #1f3b70; background: #fff; border: 1px solid #c7d2fe; border-radius: 6px; padding: 3px 8px; justify-self: start; }
+.pd-facts .pd-since { font-size: 12px; color: #64748b; }
+.pd-groups { padding: 4px 14px 10px; display: grid; gap: 0 22px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); align-items: start; }
+.pd-group h4 { margin: 10px 0 2px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #94a3b8; }
+.pd-group dl { margin: 0; }
+.pd-row { display: grid; grid-template-columns: minmax(96px, 42%) minmax(0, 1fr); gap: 10px; padding: 6px 0; border-bottom: 1px dashed #e2e8f0; font-size: 13px; }
+.pd-row:last-child { border-bottom: 0; }
+.pd-row dt { color: #64748b; font-weight: 500; }
+.pd-row dd { margin: 0; color: #0f172a; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+.pd-row.id dd { letter-spacing: .04em; }
+.pd-missing { grid-column: 1 / -1; margin: 8px 0 0; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #92400e; cursor: help; }
+.pd-missing .ic { color: #d97706; }
+.loan-left .pd-groups { grid-template-columns: 1fr; padding: 2px 12px 8px; }
+.loan-left .pd-top { padding: 10px 12px; }
+.pd-foot { gap: 6px; }
+.pd-facts .pd-idno { white-space: nowrap; }
+.pd-row.empty dd { color: #cbd5e1; font-weight: 500; }
+/* six boxes in the loan amount row (with Renewal date); same steps down as the five-box row */
+.form.five.six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@media (max-width: 1190px) { .form.five.six { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .form.five.six { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .form.five.six { grid-template-columns: 1fr; } }
+
+/* ===== Interest Collection screen ===== */
+.ic-split .loan-left .pd-groups { padding-top: 6px; }
+.ic-table th.num, .ic-table td.num { text-align: right; white-space: nowrap; }
+.ic-table td, .ic-table th { padding: 8px 10px; }
+.ic-table tr.click { cursor: pointer; }
+.ic-table .code { color: var(--muted); font-size: 12px; }
+.ic-due { font-weight: 700; color: #047857 !important; }
+.ic-done { margin: 0 0 14px; }
+.cust-results button.hi { background: #f1f5f9; }
+.link-btn { border: 0; background: none; padding: 0; color: var(--blue); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; }
+@media (min-width: 1191px) { .form.five > .ic-remarks { grid-column: span 3; } }
+
+/* ===== Configuration -> Interest Rates ===== */
+.ir-form, .ir-form + .panel { margin-bottom: 0; }
+.ir-form .form-actions { padding-top: 12px; }
+.ir-acts { display: flex; gap: 6px; justify-content: flex-end; }
+.ir-type { display: inline-block; padding: 2px 10px; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: 12.5px; font-weight: 600; }
+.ir-type.all { background: #eef2ff; color: #3730a3; }
+.badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.badge.ok { background: #d1fae5; color: #047857; }
+.badge.off { background: #f1f5f9; color: #64748b; }
+.ic-table tr.ir-off td { color: #94a3b8; }
+.ic-table tr.ir-on td { background: #eff6ff; }
+.ir-note { margin: 10px 2px 0; }

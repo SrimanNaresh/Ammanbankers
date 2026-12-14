@@ -10,6 +10,8 @@ import accessRoutes from './routes/access.js';
 import companyRoutes from './routes/company.js';
 import customerRoutes from './routes/customers.js';
 import loanRoutes from './routes/loans.js';
+import collectionRoutes from './routes/collections.js';
+import interestRateRoutes from './routes/interestRates.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -38,6 +40,8 @@ app.use('/api/menu-access', accessRoutes);
 app.use('/api/company', companyRoutes);
 app.use('/api/customers', customerRoutes);
 app.use('/api/loans', loanRoutes);
+app.use('/api/collections', collectionRoutes);
+app.use('/api/interest-rates', interestRateRoutes);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
 // React PWA build

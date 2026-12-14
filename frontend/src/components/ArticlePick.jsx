@@ -7,7 +7,18 @@ import Icon from './Icon.jsx';
 
 // Article description box with its own dropdown (always below the box).
 // The list's footer lets staff add, rename and remove the article names kept on the server.
-export default function ArticlePick({ value, onChange, articles, setArticles, required, placeholder, label }) {
+// kind="type" serves the article type list (Gold, Silver, ...) at /loans/types the same way.
+const TEXT = {
+  article: { added: 'Article "{n}" added', renamed: 'Article renamed to "{n}"', removeQ: 'Remove "{n}" from the article list?',
+    removed: 'Article "{n}" removed', none: 'No articles yet.', noMatch: 'No article matches “{q}”.', newName: 'New article name',
+    name: 'Article name', tapEdit: 'Tap an article to rename it', tapDel: 'Tap an article to remove it', show: 'Show articles' },
+  type: { added: 'Type "{n}" added', renamed: 'Type renamed to "{n}"', removeQ: 'Remove "{n}" from the type list?',
+    removed: 'Type "{n}" removed', none: 'No types yet.', noMatch: 'No type matches “{q}”.', newName: 'New type name',
+    name: 'Type name', tapEdit: 'Tap a type to rename it', tapDel: 'Tap a type to remove it', show: 'Show types' },
+};
+export default function ArticlePick({ value, onChange, articles, setArticles, required, placeholder, label, kind = 'article' }) {
+  const path = kind === 'type' ? '/loans/types' : '/loans/articles';
+  const tx = TEXT[kind];
   const t = useT();
   const { can } = useAuth();
   const [open, setOpen] = useState(false);
@@ -38,7 +49,7 @@ export default function ArticlePick({ value, onChange, articles, setArticles, re
   const call = async (method, body, done) => {
     setBusy(true);
     try {
-      const r = await api('/loans/articles', { method, body });
+      const r = await api(path, { method, body });
       setArticles(r.articles);
       done?.();
     } catch (e) { toast(t(e.message), 'error'); } finally { setBusy(false); }
@@ -52,7 +63,7 @@ export default function ArticlePick({ value, onChange, articles, setArticles, re
   const saveAdd = () => {
     const name = draft.trim();
     if (!name) return;
-    call('POST', { name }, () => { toast(t('Article "{n}" added', { n: name })); onChange(name); setTyped(false); close(); });
+    call('POST', { name }, () => { toast(t(tx.added, { n: name })); onChange(name); setTyped(false); close(); });
   };
   const saveEdit = () => {
     const name = draft.trim();
@@ -60,23 +71,30 @@ export default function ArticlePick({ value, onChange, articles, setArticles, re
     if (name === editing) { setEditing(null); return; }
     const old = editing;
     call('PUT', { from: old, name }, () => {
-      toast(t('Article renamed to "{n}"', { n: name }));
+      toast(t(tx.renamed, { n: name }));
       if (value === t(old) || value === old) onChange(name);
       setEditing(null);
     });
   };
   const remove = (a) => {
-    if (!window.confirm(t('Remove "{n}" from the article list?', { n: t(a) }))) return;
-    call('DELETE', { name: a }, () => toast(t('Article "{n}" removed', { n: t(a) })));
+    if (!window.confirm(t(tx.removeQ, { n: t(a) }))) return;
+    call('DELETE', { name: a }, () => toast(t(tx.removed, { n: t(a) })));
   };
 
+  // Opens the full list with the current value highlighted (else the first one)
+  const openAt = () => {
+    const v = value.trim().toLowerCase();
+    const at = articles.findIndex((a) => a.toLowerCase() === v || t(a).toLowerCase() === v);
+    setTyped(false); setOpen(true); setHi(at >= 0 ? at : 0);
+  };
   const onKey = (e) => {
     if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); close(); return; }
     if (mode) return;
-    if ((e.key === 'ArrowDown' && e.altKey) || e.key === 'F4') { e.preventDefault(); setTyped(false); setOpen(true); return; }
-    if (!open) return; // closed: the arrow keys move between boxes (handled by the loan form)
-    if (e.key === 'ArrowDown') { e.preventDefault(); setHi((h) => Math.min(h + 1, shown.length - 1)); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }
+    if (e.key === 'F4' || (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp'))) { e.preventDefault(); openAt(); return; }
+    if (!open) return; // closed: Left/Right move between boxes (handled by the loan form)
+    // Up/Down move through the list and wrap around at the ends; Enter picks
+    if (e.key === 'ArrowDown') { e.preventDefault(); setHi((h) => (shown.length ? (h + 1) % shown.length : -1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => (shown.length ? (h <= 0 ? shown.length - 1 : h - 1) : -1)); }
     else if (e.key === 'Tab') close();
     else if (e.key === 'Enter' && open && hi >= 0 && shown[hi]) { e.preventDefault(); pick(shown[hi]); }
   };
@@ -93,21 +111,21 @@ export default function ArticlePick({ value, onChange, articles, setArticles, re
     <div className="ap" ref={box}>
       <input ref={input} value={value} required={required} placeholder={placeholder} aria-label={label} autoComplete="off"
              role="combobox" aria-expanded={open}
-             onClick={() => setOpen(true)} onKeyDown={onKey}
+             onClick={() => { if (!open) openAt(); }} onKeyDown={onKey}
              onChange={(e) => { onChange(e.target.value.slice(0, 150)); setTyped(true); setOpen(true); setHi(-1); }} />
-      <button type="button" className="ap-caret" tabIndex={-1} aria-label={t('Show articles')}
-              onClick={() => { if (open) close(); else { setTyped(false); setOpen(true); input.current?.focus(); } }}>
+      <button type="button" className="ap-caret" tabIndex={-1} aria-label={t(tx.show)}
+              onClick={() => { if (open) close(); else { openAt(); input.current?.focus(); } }}>
         <Icon name="chevD" size={16} />
       </button>
 
       {open && (
         <div className="ap-menu">
-          {mode === 'edit' && <p className="ap-tip">{t('Tap an article to rename it')}</p>}
-          {mode === 'delete' && <p className="ap-tip del">{t('Tap an article to remove it')}</p>}
+          {mode === 'edit' && <p className="ap-tip">{t(tx.tapEdit)}</p>}
+          {mode === 'delete' && <p className="ap-tip del">{t(tx.tapDel)}</p>}
           <div className="ap-list" ref={listRef} role="listbox">
             {shown.map((a, i) => (editing === a ? (
               <div className="ap-edit" key={a}>
-                <input autoFocus value={draft} maxLength={60} onChange={(e) => setDraft(e.target.value)} onKeyDown={draftKey(saveEdit)} aria-label={t('Article name')} />
+                <input autoFocus value={draft} maxLength={60} onChange={(e) => setDraft(e.target.value)} onKeyDown={draftKey(saveEdit)} aria-label={t(tx.name)} />
                 <button type="button" className="ap-ok" onClick={saveEdit} disabled={busy || !draft.trim()} aria-label={t('Save')}><Icon name="check" size={16} /></button>
                 <button type="button" className="ap-no" onClick={() => setEditing(null)} aria-label={t('Cancel')}><Icon name="x" size={16} /></button>
               </div>
@@ -121,13 +139,13 @@ export default function ArticlePick({ value, onChange, articles, setArticles, re
                 {mode === 'delete' && <Icon name="trash" size={15} />}
               </button>
             )))}
-            {shown.length === 0 && <p className="ap-empty">{articles.length ? t('No article matches “{q}”.', { q: value.trim() }) : t('No articles yet.')}</p>}
+            {shown.length === 0 && <p className="ap-empty">{articles.length ? t(tx.noMatch, { q: value.trim() }) : t(tx.none)}</p>}
           </div>
 
           {mode === 'add' && (
             <div className="ap-edit ap-new">
-              <input autoFocus value={draft} maxLength={60} placeholder={t('New article name')} onChange={(e) => setDraft(e.target.value)}
-                     onKeyDown={draftKey(saveAdd)} aria-label={t('New article name')} />
+              <input autoFocus value={draft} maxLength={60} placeholder={t(tx.newName)} onChange={(e) => setDraft(e.target.value)}
+                     onKeyDown={draftKey(saveAdd)} aria-label={t(tx.newName)} />
               <button type="button" className="ap-ok" onClick={saveAdd} disabled={busy || !draft.trim()} aria-label={t('Save')}><Icon name="check" size={16} /></button>
               <button type="button" className="ap-no" onClick={() => setMode(null)} aria-label={t('Cancel')}><Icon name="x" size={16} /></button>
             </div>

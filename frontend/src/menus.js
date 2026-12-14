@@ -13,7 +13,7 @@ export const MENU = [
   ] },
   { label: 'Collections', icon: 'wallet', items: [
     { key: 'collections.receive', label: 'Receive Payment' },
-    { key: 'collections.interest', label: 'Interest Collection' },
+    { key: 'collections.interest', label: 'Interest Collection', to: '/collections/interest' },
     { key: 'collections.history', label: 'Payment History' },
   ] },
   { label: 'Billing', icon: 'receipt', items: [
@@ -29,7 +29,7 @@ export const MENU = [
     { key: 'config.users', label: 'User Master', to: '/config/users' },
     { key: 'config.access', label: 'Menu Access', to: '/config/menu-access' },
     { key: 'config.company', label: 'Company Master', to: '/config/company' },
-    { key: 'config.interest', label: 'Interest Rates' },
+    { key: 'config.interest', label: 'Interest Rates', to: '/config/interest' },
   ] },
 ];
 

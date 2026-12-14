@@ -106,6 +106,10 @@ IF COL_LENGTH('dbo.Loans', 'ItemCount') IS NULL ALTER TABLE dbo.Loans ADD ItemCo
 IF COL_LENGTH('dbo.Loans', 'ApproxValue') IS NULL ALTER TABLE dbo.Loans ADD ApproxValue DECIMAL(14,2) NULL;
 IF COL_LENGTH('dbo.Loans', 'RedeemMonths') IS NULL ALTER TABLE dbo.Loans ADD RedeemMonths INT NULL;
 IF COL_LENGTH('dbo.Loans', 'CreatedBy') IS NULL ALTER TABLE dbo.Loans ADD CreatedBy INT NULL;
+-- TotalGrossWt = gross weight of all the articles before deduction (GrossWeight above is the net weight)
+IF COL_LENGTH('dbo.Loans', 'TotalGrossWt') IS NULL ALTER TABLE dbo.Loans ADD TotalGrossWt DECIMAL(10,3) NULL;
+-- StoneWt = weight of the stones in the articles
+IF COL_LENGTH('dbo.Loans', 'StoneWt') IS NULL ALTER TABLE dbo.Loans ADD StoneWt DECIMAL(10,3) NULL;
 
 IF OBJECT_ID('dbo.LoanItems') IS NULL
 CREATE TABLE dbo.LoanItems (
@@ -120,4 +124,32 @@ IF COL_LENGTH('dbo.LoanItems', 'Weight') IS NULL ALTER TABLE dbo.LoanItems ADD W
 -- Photo of each pledged article (JPG/PNG bytes) and its type ('jpg' / 'png')
 IF COL_LENGTH('dbo.LoanItems', 'Photo') IS NULL ALTER TABLE dbo.LoanItems ADD Photo VARBINARY(MAX) NULL;
 IF COL_LENGTH('dbo.LoanItems', 'PhotoType') IS NULL ALTER TABLE dbo.LoanItems ADD PhotoType VARCHAR(10) NULL;
+-- Type of each pledged article (Gold, Silver, ...)
+IF COL_LENGTH('dbo.LoanItems', 'MetalType') IS NULL ALTER TABLE dbo.LoanItems ADD MetalType NVARCHAR(30) NULL;
+-- Gross weight of each pledged article (before deduction); Weight above is the net weight
+IF COL_LENGTH('dbo.LoanItems', 'GrossWt') IS NULL ALTER TABLE dbo.LoanItems ADD GrossWt DECIMAL(10,3) NULL;
 
+
+-- Interest Collection: each collection is a Payments row with Kind = 'Interest' and the period it covers
+IF COL_LENGTH('dbo.Payments', 'Kind') IS NULL ALTER TABLE dbo.Payments ADD Kind NVARCHAR(20) NULL;
+IF COL_LENGTH('dbo.Payments', 'InterestRate') IS NULL ALTER TABLE dbo.Payments ADD InterestRate DECIMAL(5,2) NULL;
+IF COL_LENGTH('dbo.Payments', 'FromDate') IS NULL ALTER TABLE dbo.Payments ADD FromDate DATE NULL;
+IF COL_LENGTH('dbo.Payments', 'ToDate') IS NULL ALTER TABLE dbo.Payments ADD ToDate DATE NULL;
+IF COL_LENGTH('dbo.Payments', 'Days') IS NULL ALTER TABLE dbo.Payments ADD Days INT NULL;
+IF COL_LENGTH('dbo.Payments', 'InterestDue') IS NULL ALTER TABLE dbo.Payments ADD InterestDue DECIMAL(14,2) NULL;
+IF COL_LENGTH('dbo.Payments', 'ReceiptNo') IS NULL ALTER TABLE dbo.Payments ADD ReceiptNo NVARCHAR(20) NULL;
+IF COL_LENGTH('dbo.Payments', 'Remarks') IS NULL ALTER TABLE dbo.Payments ADD Remarks NVARCHAR(250) NULL;
+IF COL_LENGTH('dbo.Payments', 'CreatedBy') IS NULL ALTER TABLE dbo.Payments ADD CreatedBy INT NULL;
+
+-- Configuration -> Interest Rates: % per month for a metal type (NULL = all types) and a loan amount range
+IF OBJECT_ID('dbo.InterestRates') IS NULL
+CREATE TABLE dbo.InterestRates (
+  RateId       INT IDENTITY(1,1) PRIMARY KEY,
+  MetalType    NVARCHAR(30)  NULL,
+  MinAmount    DECIMAL(14,2) NOT NULL DEFAULT 0,
+  MaxAmount    DECIMAL(14,2) NULL,
+  RatePerMonth DECIMAL(5,2)  NOT NULL,
+  Remarks      NVARCHAR(150) NULL,
+  IsActive     BIT           NOT NULL DEFAULT 1,
+  CreatedAt    DATETIME2     NOT NULL DEFAULT SYSUTCDATETIME()
+);

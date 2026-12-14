@@ -49,6 +49,22 @@ export function requirePerm(key, action = 'view') {
   };
 }
 
+// Any one of several [menu, action] pairs is enough, e.g. [['customers.list', 'edit'], ['loans.new', 'add']]
+export function requireAnyPerm(pairs) {
+  return async (req, res, next) => {
+    try {
+      const pool = await getPool();
+      const { recordset } = await pool.request().input('id', sql.Int, req.user.id)
+        .query('SELECT Role, IsActive FROM dbo.Users WHERE UserId = @id');
+      const u = recordset[0];
+      if (!u || !u.IsActive) return res.status(401).json({ error: 'Account disabled, please sign in again' });
+      const perms = await loadPermissions(req.user.id, u.Role);
+      if (perms === '*' || pairs.some(([k, a]) => perms[k]?.[a])) return next();
+      res.status(403).json({ error: 'You do not have permission for this action' });
+    } catch (e) { next(e); }
+  };
+}
+
 // Admin role only, checked in the database (not the token) so a role change applies at once.
 export async function requireAdmin(req, res, next) {
   try {

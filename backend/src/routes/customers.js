@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { getPool, sql } from '../db.js';
-import { requireAuth, requirePerm } from '../auth.js';
+import { requireAuth, requirePerm, requireAnyPerm } from '../auth.js';
 import { saveKyc, loadKyc, deleteKyc, kycPdfPath, isKycImage } from '../kyc.js';
 
 const r = Router();
@@ -20,7 +20,7 @@ const FIELDS = {
 };
 const LIST_COLS = `c.CustomerId AS id, c.CustomerCode AS code, c.CustomerName AS customerName, c.RelationType AS relationType,
   c.RelationName AS relationName, c.Mobile AS mobile, c.City AS city, c.IdProofType AS idProofType, c.IdProofNo AS idProofNo,
-  c.IsActive AS isActive, c.CreatedAt AS createdAt,
+  c.IsActive AS isActive, c.CreatedAt AS createdAt, CASE WHEN LEN(c.Photo) > 0 THEN 1 ELSE 0 END AS hasPhoto,
   (SELECT COUNT(*) FROM dbo.Loans l WHERE l.CustomerId = c.CustomerId) AS loanCount,
   (SELECT COUNT(*) FROM dbo.Loans l WHERE l.CustomerId = c.CustomerId AND l.Status = 'Open') AS openLoans`;
 
@@ -55,6 +55,8 @@ function validate(b) {
     if (!Number.isFinite(income) || income < 0 || income >= 1e12) return { error: 'Annual income looks wrong' };
     income = Math.round(income * 100) / 100;
   }
+  // photo not sent (the Customer form leaves it out) = keep the saved photo on edit, none on a new customer
+  const keepPhoto = b.photo === undefined;
   const photo = b.photo || null;
   if (photo && (!/^data:image\/(png|jpeg|webp);base64,/.test(photo) || photo.length > 400_000)) {
     return { error: 'Photo must be a PNG, JPG or WEBP image under 300 KB' };
@@ -67,7 +69,7 @@ function validate(b) {
     }
     docs = b.documents;
   }
-  return { v, dob, income, photo, docs, isActive: b.isActive !== false };
+  return { v, dob, income, photo, keepPhoto, docs, isActive: b.isActive !== false };
 }
 
 function bind(q, x) {
@@ -178,7 +180,7 @@ r.put('/:id', requirePerm('customers.list', 'edit'), async (req, res, next) => {
       if (open.recordset[0].n) return res.status(400).json({ error: 'This customer has open loans, so they cannot be made inactive' });
     }
     const q = bind(pool.request(), x).input('id', sql.Int, id);
-    const r2 = await q.query(`UPDATE dbo.Customers SET ${COLS.map((c) => `${c} = @${c}`).join(', ')}, UpdatedAt = SYSUTCDATETIME()
+    const r2 = await q.query(`UPDATE dbo.Customers SET ${COLS.filter((c) => !(x.keepPhoto && c === 'Photo')).map((c) => `${c} = @${c}`).join(', ')}, UpdatedAt = SYSUTCDATETIME()
       WHERE CustomerId = @id`);
     if (!r2.rowsAffected[0]) return res.status(404).json({ error: 'Customer not found' });
     const code = (await pool.request().input('id', sql.Int, id).query('SELECT CustomerCode AS code FROM dbo.Customers WHERE CustomerId = @id')).recordset[0]?.code;
@@ -189,6 +191,34 @@ r.put('/:id', requirePerm('customers.list', 'edit'), async (req, res, next) => {
       return res.json({ ok: true, warning: 'Customer saved, but the ID proof PDF could not be saved. Try saving again.' });
     }
     res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+// GET /api/customers/:id/photo -> {photo} (data URL or null), for the small photos in the Customer and Loan lists
+r.get('/:id(\\d+)/photo', requireAnyPerm([['customers.list', 'view'], ['customers.register', 'view'], ['loans.list', 'view'], ['loans.new', 'view']]), async (req, res, next) => {
+  try {
+    const pool = await getPool();
+    const { recordset } = await pool.request().input('id', sql.Int, Number(req.params.id))
+      .query('SELECT Photo AS photo FROM dbo.Customers WHERE CustomerId = @id');
+    if (!recordset[0]) return res.status(404).json({ error: 'Customer not found' });
+    res.set('Cache-Control', 'private, no-cache');
+    res.json({ photo: recordset[0].photo || null });
+  } catch (e) { next(e); }
+});
+
+// PUT /api/customers/:id/photo {photo: data URL | null} -> changes only the customer's photo
+// (from the loan form's Customer details too, so loan staff can add it while pledging)
+r.put('/:id(\\d+)/photo', requireAnyPerm([['customers.list', 'edit'], ['loans.new', 'add']]), async (req, res, next) => {
+  try {
+    const photo = req.body?.photo || null;
+    if (photo && (!/^data:image\/(png|jpeg|webp);base64,/.test(photo) || photo.length > 400_000)) {
+      return res.status(400).json({ error: 'Photo must be a PNG, JPG or WEBP image under 300 KB' });
+    }
+    const pool = await getPool();
+    const r2 = await pool.request().input('id', sql.Int, Number(req.params.id)).input('Photo', sql.NVarChar(sql.MAX), photo)
+      .query('UPDATE dbo.Customers SET Photo = @Photo, UpdatedAt = SYSUTCDATETIME() WHERE CustomerId = @id');
+    if (!r2.rowsAffected[0]) return res.status(404).json({ error: 'Customer not found' });
+    res.json({ ok: true, photo });
   } catch (e) { next(e); }
 });
 

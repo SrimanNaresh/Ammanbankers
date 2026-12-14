@@ -8,6 +8,7 @@ import Modal from '../components/Modal.jsx';
 import PageHeader from '../components/PageHeader.jsx';
 import ImageView from '../components/ImageView.jsx';
 import { useT } from '../i18n.jsx';
+import CustomerAvatar from '../components/CustomerAvatar.jsx';
 
 export const maskId = (no) => (no ? (no.length > 4 ? '•••• ' + no.slice(-4) : no) : '—');
 const d = (x) => (x ? new Date(x).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
@@ -137,7 +138,7 @@ export default function CustomerList() {
               {data?.customers.map((c) => (
                 <tr key={c.id} className="clickable" onClick={() => setView(c.id)}>
                   <td><strong className="code">{c.code}</strong></td>
-                  <td><div className="two-line"><strong>{c.customerName}</strong>{c.relationName && <small>{c.relationType} {c.relationName}</small>}</div></td>
+                  <td><div className="with-av"><CustomerAvatar id={c.id} name={c.customerName} hasPhoto={!!c.hasPhoto} /><div className="two-line"><strong>{c.customerName}</strong>{c.relationName && <small>{c.relationType} {c.relationName}</small>}</div></div></td>
                   <td>{c.mobile}</td>
                   <td>{c.city || '—'}</td>
                   <td>{c.idProofType ? <div className="two-line"><span>{t(c.idProofType)}</span><small>{maskId(c.idProofNo)}</small></div> : '—'}</td>

@@ -3,7 +3,7 @@ import { getPool, sql } from '../db.js';
 import { requireAuth, requirePerm, requireAdmin } from '../auth.js';
 import { loadKyc } from '../kyc.js';
 import { saveLoanPhotos, replaceLoanPhotos, findLoanPhoto, loadLoanPhotos, photoBytes, photoDataUrl, removeLoanPhotoFiles, isArticlePhoto, MAX_LOAN_PHOTOS } from '../loanPhotos.js';
-import { loadArticles, addArticle, renameArticle, deleteArticle, cleanName, ArticleError } from '../articles.js';
+import { loadArticles, addArticle, renameArticle, deleteArticle, typeList, cleanName, ArticleError } from '../articles.js';
 
 const r = Router();
 r.use(requireAuth);
@@ -25,6 +25,20 @@ r.put('/articles', requirePerm('loans.new', 'edit'), (req, res, next) => {
 });
 r.delete('/articles', requirePerm('loans.new', 'delete'), (req, res, next) => {
   deleteArticle(cleanName(req.body?.name)).then((articles) => res.json({ articles }), articleReply(res, next));
+});
+
+// Article types (Gold, Silver, ...): same as above at /types, answered as { articles: [...] } so one picker serves both
+r.get('/types', requirePerm('loans.new'), (req, res, next) => {
+  typeList.load().then((articles) => res.json({ articles }), next);
+});
+r.post('/types', requirePerm('loans.new', 'add'), (req, res, next) => {
+  typeList.add(cleanName(req.body?.name)).then((articles) => res.json({ articles }), articleReply(res, next));
+});
+r.put('/types', requirePerm('loans.new', 'edit'), (req, res, next) => {
+  typeList.rename(cleanName(req.body?.from), cleanName(req.body?.name)).then((articles) => res.json({ articles }), articleReply(res, next));
+});
+r.delete('/types', requirePerm('loans.new', 'delete'), (req, res, next) => {
+  typeList.remove(cleanName(req.body?.name)).then((articles) => res.json({ articles }), articleReply(res, next));
 });
 
 // GET /api/loans/:id/photos/:n -> photo of article line n
@@ -93,12 +107,28 @@ r.get('/customers/:id(\\d+)', requirePerm('loans.new'), async (req, res, next) =
 
 // LoanItems.Weight / Photo / PhotoType are added by database/schema.sql. Until they are there, loans save
 // without per-article weights and keep article photos as files under UPLOAD_DIR/loans/<id>/.
+// LoanItems.MetalType (Gold / Silver ...) and GrossWt (weight before deduction) are added here on first use
+// when missing (also in schema.sql). Weight is the net weight (incl. deduction).
 let itemColsCache = null;
+let newColsTried = false;
 async function itemCols(pool) {
-  if (itemColsCache?.weight && itemColsCache?.photo) return itemColsCache;
-  const { recordset } = await pool.request().query(`SELECT COL_LENGTH('dbo.LoanItems', 'Weight') AS w,
-    COL_LENGTH('dbo.LoanItems', 'Photo') AS p, COL_LENGTH('dbo.LoanItems', 'PhotoType') AS pt`);
-  itemColsCache = { weight: recordset[0].w != null, photo: recordset[0].p != null && recordset[0].pt != null };
+  if (itemColsCache?.weight && itemColsCache?.photo && itemColsCache?.type && itemColsCache?.gross && itemColsCache?.loanGross && itemColsCache?.loanStone) return itemColsCache;
+  const read = () => pool.request().query(`SELECT COL_LENGTH('dbo.LoanItems', 'Weight') AS w,
+    COL_LENGTH('dbo.LoanItems', 'Photo') AS p, COL_LENGTH('dbo.LoanItems', 'PhotoType') AS pt, COL_LENGTH('dbo.LoanItems', 'MetalType') AS mt,
+    COL_LENGTH('dbo.LoanItems', 'GrossWt') AS gw, COL_LENGTH('dbo.Loans', 'TotalGrossWt') AS tg, COL_LENGTH('dbo.Loans', 'StoneWt') AS sw`);
+  let { recordset } = await read();
+  if ((recordset[0].mt == null || recordset[0].gw == null || recordset[0].tg == null || recordset[0].sw == null) && !newColsTried) {
+    newColsTried = true;
+    try {
+      await pool.request().query(`IF COL_LENGTH('dbo.LoanItems', 'MetalType') IS NULL ALTER TABLE dbo.LoanItems ADD MetalType NVARCHAR(30) NULL;
+        IF COL_LENGTH('dbo.LoanItems', 'GrossWt') IS NULL ALTER TABLE dbo.LoanItems ADD GrossWt DECIMAL(10,3) NULL;
+        IF COL_LENGTH('dbo.Loans', 'TotalGrossWt') IS NULL ALTER TABLE dbo.Loans ADD TotalGrossWt DECIMAL(10,3) NULL;
+        IF COL_LENGTH('dbo.Loans', 'StoneWt') IS NULL ALTER TABLE dbo.Loans ADD StoneWt DECIMAL(10,3) NULL;`);
+      ({ recordset } = await read());
+    } catch (e) { console.error('Could not add LoanItems.MetalType / GrossWt; run database/schema.sql', e.message); }
+  }
+  itemColsCache = { weight: recordset[0].w != null, photo: recordset[0].p != null && recordset[0].pt != null, type: recordset[0].mt != null,
+    gross: recordset[0].gw != null, loanGross: recordset[0].tg != null, loanStone: recordset[0].sw != null };
   return itemColsCache;
 }
 
@@ -110,6 +140,8 @@ async function insertItems(tx, loanId, items, cols) {
       .input('Description', sql.NVarChar(150), it.description).input('Qty', sql.Int, it.qty);
     const names = ['LoanId', 'SortOrder', 'Description', 'Qty'];
     if (cols.weight) { rq.input('Weight', sql.Decimal(10, 3), it.weight); names.push('Weight'); }
+    if (cols.type) { rq.input('MetalType', sql.NVarChar(30), it.metalType); names.push('MetalType'); }
+    if (cols.gross) { rq.input('GrossWt', sql.Decimal(10, 3), it.grossWeight); names.push('GrossWt'); }
     if (cols.photo) {
       rq.input('Photo', sql.VarBinary(sql.MAX), ph ? ph.buf : null).input('PhotoType', sql.VarChar(10), ph ? ph.type : null);
       names.push('Photo', 'PhotoType');
@@ -118,9 +150,9 @@ async function insertItems(tx, loanId, items, cols) {
   }
 }
 
-function validate(b) {
-  const loanNo = clean(b.loanNo, 20);
-  if (!loanNo) return { error: 'Loan number is required' };
+function validate(b, autoNo = false) {
+  const loanNo = autoNo ? '' : clean(b.loanNo, 20);
+  if (!loanNo && !autoNo) return { error: 'Loan number is required' };
   const customerId = Number(b.customerId);
   if (!Number.isInteger(customerId) || customerId <= 0) return { error: 'Choose the customer' };
   if (!isDate(b.loanDate)) return { error: 'Loan date looks wrong' };
@@ -134,11 +166,18 @@ function validate(b) {
     ? Math.round(rawItems.reduce((s, i) => s + num(i.weight), 0) * 1000) / 1000 : null;
   const grossWeight = itemsWeight ?? num(b.grossWeight);
   if (!(grossWeight > 0) || grossWeight >= 1e6) return { error: 'Enter the weight of the articles' };
+  // grossWeight = total of the articles' "Weight incl. deduction"; totalStone (optional) is entered;
+  // net weight = grossWeight - totalStone (worked out when shown)
+  const totalStone = num(b.totalStone) > 0 ? Math.round(num(b.totalStone) * 1000) / 1000 : null;
+  if (totalStone !== null && totalStone >= grossWeight - 1e-9) return { error: 'Stone weight must be less than the gross weight' };
   const items = (Array.isArray(b.items) ? b.items : [])
-    .map((i) => ({ description: clean(i.description, 150), qty: Math.trunc(num(i.qty) ?? 1), weight: num(i.weight), photo: i.photo || null }))
+    .map((i) => ({ description: clean(i.description, 150), metalType: clean(i.metalType, 30), qty: Math.trunc(num(i.qty) ?? 1), weight: num(i.weight), grossWeight: num(i.grossWeight), photo: i.photo || null }))
     .filter((i) => i.description);
   if (!items.length) return { error: 'Add at least one pledged article' };
   if (items.some((i) => i.weight !== null && !(i.weight >= 0 && i.weight < 1e6))) return { error: 'Article weight looks wrong' };
+  if (items.some((i) => i.grossWeight !== null && !(i.grossWeight >= 0 && i.grossWeight < 1e6))) return { error: 'Article weight looks wrong' };
+  if (items.some((i) => i.grossWeight > 0 && i.weight > 0 && i.weight > i.grossWeight)) return { error: 'Net weight cannot be more than the gross weight' };
+  for (const i of items) if (!(i.grossWeight > 0)) i.grossWeight = null;
   if (items.some((i) => i.photo && !isArticlePhoto(i.photo))) return { error: 'Article photo must be a JPG or PNG image' };
   if (items.filter((i) => i.photo).length > MAX_LOAN_PHOTOS) return { error: `At most ${MAX_LOAN_PHOTOS} article photos per loan` };
   if (items.some((i) => !(i.qty >= 1 && i.qty < 1000))) return { error: 'Article quantity must be 1 or more' };
@@ -151,7 +190,7 @@ function validate(b) {
   if (b.dueDate && !isDate(b.dueDate)) return { error: 'Redemption date looks wrong' };
   if (b.dueDate && b.dueDate < b.loanDate) return { error: 'Redemption date cannot be before the loan date' };
   return {
-    loanNo, customerId, loanDate: b.loanDate, principal, interestRate, grossWeight, items, itemCount, approxValue,
+    loanNo, customerId, loanDate: b.loanDate, principal, interestRate, grossWeight, totalStone, items, itemCount, approxValue,
     redeemMonths, dueDate: b.dueDate || null, remarks: clean(b.remarks, 250),
   };
 }
@@ -180,6 +219,7 @@ r.get('/', requirePerm('loans.list'), async (req, res, next) => {
         SELECT l.LoanId AS id, l.LoanNo AS loanNo, l.LoanDate AS loanDate, l.DueDate AS dueDate, l.Status AS status,
                l.Principal AS principal, l.GrossWeight AS grossWeight, l.ItemCount AS itemCount, l.ApproxValue AS approxValue,
                c.CustomerId AS customerId, c.CustomerCode AS code, c.CustomerName AS customerName, c.Mobile AS mobile, c.City AS city,
+               CASE WHEN LEN(c.Photo) > 0 THEN 1 ELSE 0 END AS hasPhoto,
                CASE WHEN l.Status = 'Open' AND l.DueDate < CAST(GETDATE() AS date) THEN 1 ELSE 0 END AS overdue,
                STUFF((SELECT ', ' + i.Description FROM dbo.LoanItems i WHERE i.LoanId = l.LoanId ORDER BY i.SortOrder
                       FOR XML PATH(''), TYPE).value('.', 'NVARCHAR(MAX)'), 1, 2, '') AS articles
@@ -202,9 +242,11 @@ r.get('/:id(\\d+)', requirePerm(['loans.list', 'loans.new']), async (req, res, n
   try {
     const pool = await getPool();
     const id = Number(req.params.id);
+    const cols = await itemCols(pool);
     const { recordset } = await pool.request().input('id', sql.Int, id).query(`
       SELECT l.LoanId AS id, l.LoanNo AS loanNo, l.LoanDate AS loanDate, l.DueDate AS dueDate, l.Status AS status,
              l.Principal AS principal, l.InterestRate AS interestRate, l.GrossWeight AS grossWeight, l.ItemCount AS itemCount,
+             ${cols.loanStone ? 'l.StoneWt AS totalStone,' : ''}
              l.ApproxValue AS approxValue, l.RedeemMonths AS redeemMonths, l.Remarks AS remarks, l.CreatedAt AS createdAt,
              u.FullName AS createdByName,
              CASE WHEN l.Status = 'Open' AND l.DueDate < CAST(GETDATE() AS date) THEN 1 ELSE 0 END AS overdue,
@@ -216,9 +258,8 @@ r.get('/:id(\\d+)', requirePerm(['loans.list', 'loans.new']), async (req, res, n
       WHERE l.LoanId = @id`);
     const l = recordset[0];
     if (!l) return res.status(404).json({ error: 'Loan not found' });
-    const cols = await itemCols(pool);
     const items = (await pool.request().input('id', sql.Int, id).query(`
-      SELECT SortOrder AS n, Description AS description, Qty AS qty${cols.weight ? ', Weight AS weight' : ''}
+      SELECT SortOrder AS n, Description AS description, Qty AS qty${cols.weight ? ', Weight AS weight' : ''}${cols.type ? ', MetalType AS metalType' : ''}${cols.gross ? ', GrossWt AS grossWeight' : ''}
              ${cols.photo ? ', Photo AS photoBytes, PhotoType AS photoType' : ''}
       FROM dbo.LoanItems WHERE LoanId = @id ORDER BY SortOrder`)).recordset;
     const files = await loadLoanPhotos(id).catch(() => ({})); // older loans: photos kept as files
@@ -238,8 +279,11 @@ r.get('/:id(\\d+)', requirePerm(['loans.list', 'loans.new']), async (req, res, n
 });
 
 // POST /api/loans -> creates the loan and its pledged articles in one transaction
+// New loans get the next loan number here (autoNo), inside the transaction, so two counters saving
+// at the same moment never get the same number.
 r.post('/', requirePerm('loans.new', 'add'), async (req, res, next) => {
-  const x = validate(req.body || {});
+  const autoNo = req.body?.autoNo === true;
+  const x = validate(req.body || {}, autoNo);
   if (x.error) return res.status(400).json({ error: x.error });
   let tx;
   try {
@@ -248,11 +292,17 @@ r.post('/', requirePerm('loans.new', 'add'), async (req, res, next) => {
       .query('SELECT IsActive FROM dbo.Customers WHERE CustomerId = @id');
     if (!cust.recordset[0]) return res.status(400).json({ error: 'Customer not found' });
     if (!cust.recordset[0].IsActive) return res.status(400).json({ error: 'This customer is inactive' });
-    const dupNo = await pool.request().input('no', sql.NVarChar(20), x.loanNo).query('SELECT 1 AS x FROM dbo.Loans WHERE LoanNo = @no');
-    if (dupNo.recordset[0]) return res.status(409).json({ error: `Loan number ${x.loanNo} is already used` });
+    if (!autoNo) {
+      const dupNo = await pool.request().input('no', sql.NVarChar(20), x.loanNo).query('SELECT 1 AS x FROM dbo.Loans WHERE LoanNo = @no');
+      if (dupNo.recordset[0]) return res.status(409).json({ error: `Loan number ${x.loanNo} is already used` });
+    }
 
     tx = new sql.Transaction(pool);
     await tx.begin();
+    if (autoNo) {
+      const n = await new sql.Request(tx).query('SELECT ISNULL(MAX(TRY_CAST(LoanNo AS BIGINT)), 0) + 1 AS n FROM dbo.Loans WITH (UPDLOCK, HOLDLOCK)');
+      x.loanNo = String(n.recordset[0].n);
+    }
     const { recordset } = await new sql.Request(tx)
       .input('LoanNo', sql.NVarChar(20), x.loanNo).input('CustomerId', sql.Int, x.customerId)
       .input('Principal', sql.Decimal(14, 2), x.principal).input('InterestRate', sql.Decimal(5, 2), x.interestRate)
@@ -268,6 +318,8 @@ r.post('/', requirePerm('loans.new', 'add'), async (req, res, next) => {
     const loanId = recordset[0].id;
     const cols = await itemCols(pool);
     await insertItems(tx, loanId, x.items, cols);
+    if (cols.loanStone) await new sql.Request(tx).input('id', sql.Int, loanId).input('s', sql.Decimal(10, 3), x.totalStone)
+      .query('UPDATE dbo.Loans SET StoneWt = @s WHERE LoanId = @id');
     await tx.commit();
     let warning;
     try {
@@ -321,6 +373,8 @@ r.put('/:id(\\d+)', requireAdmin, async (req, res, next) => {
     await new sql.Request(tx).input('id', sql.Int, id).query('DELETE FROM dbo.LoanItems WHERE LoanId = @id');
     const cols = await itemCols(pool);
     await insertItems(tx, id, x.items, cols);
+    if (cols.loanStone) await new sql.Request(tx).input('id', sql.Int, id).input('s', sql.Decimal(10, 3), x.totalStone)
+      .query('UPDATE dbo.Loans SET StoneWt = @s WHERE LoanId = @id');
     await tx.commit();
     let warning;
     try {

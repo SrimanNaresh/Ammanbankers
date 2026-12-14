@@ -9,7 +9,7 @@ const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFract
 const fmtId = (type, no) => (type === 'Aadhaar' && /^\d{12}$/.test(no || '') ? no.replace(/(\d{4})(?=\d)/g, '$1 ') : no);
 
 // Pledge receipt: shown on the Summary tab and used as the printed page.
-// data: { loanNo, loanDate, dueDate, redeemMonths, customer, items: [{ description, qty, weight, photo }],
+// data: { loanNo, loanDate, dueDate, redeemMonths, customer, items: [{ metalType, description, qty, weight (incl. deduction), photo }], totalStone,
 //         totalWeight, itemCount, approxValue, principal, words, remarks, draft }
 export default function LoanReceipt({ data, company, wt }) {
   const t = useT();
@@ -21,7 +21,7 @@ export default function LoanReceipt({ data, company, wt }) {
   const items = data.items.filter((i) => i.description.trim());
   const photos = items.filter((i) => i.photo);
   const docs = (c.documents || []).filter(Boolean);
-  const hasAtt = !!c.photo || docs.length > 0 || photos.length > 0;
+  const hasAtt = docs.length > 0 || photos.length > 0; // the pledger's own photo is not printed
 
   return (
     <div className="receipt">
@@ -64,14 +64,16 @@ export default function LoanReceipt({ data, company, wt }) {
       <section className="rc-box">
         <h4>{t('Pledged articles')}</h4>
         <table className="rc-table">
-          <thead><tr><th>#</th><th>{t('Article description')}</th><th className="num">{t('Qty')}</th><th className="num">{t('Weight incl. deduction')}</th></tr></thead>
+          <thead><tr><th>#</th><th>{t('Type')}</th><th>{t('Article description')}</th><th className="num">{t('Qty')}</th><th className="num">{t('Weight incl. deduction')}</th></tr></thead>
           <tbody>
             {items.length ? items.map((it, i) => (
-              <tr key={i}><td>{i + 1}</td><td>{it.description}</td><td className="num">{it.qty || 1}</td><td className="num">{wt(it.weight)}</td></tr>
-            )) : <tr><td colSpan={4} className="rc-empty">{t('No articles entered yet.')}</td></tr>}
+              <tr key={i}><td>{i + 1}</td><td>{it.metalType ? t(it.metalType) : '—'}</td><td>{it.description}</td><td className="num">{it.qty || 1}</td><td className="num">{wt(it.weight)}</td></tr>
+            )) : <tr><td colSpan={5} className="rc-empty">{t('No articles entered yet.')}</td></tr>}
           </tbody>
           <tfoot>
-            <tr><td colSpan={2}>{t('No. of articles (urupadi)')}: <b>{data.itemCount || '—'}</b></td><td className="num">{t('Total')}</td><td className="num"><b>{wt(data.totalWeight)}</b></td></tr>
+            <tr><td colSpan={3}>{t('No. of articles (urupadi)')}: <b>{data.itemCount || '—'}</b></td><td className="num">{t('Gross weight')}</td><td className="num"><b>{wt(data.totalWeight)}</b></td></tr>
+            <tr><td colSpan={3} /><td className="num">{t('Stone weight')}</td><td className="num"><b>{Number(data.totalStone) > 0 ? wt(Number(data.totalStone)) : '—'}</b></td></tr>
+            <tr><td colSpan={3} /><td className="num">{t('Net weight')}</td><td className="num"><b>{wt(Math.max(0, Math.round(((Number(data.totalWeight) || 0) - (Number(data.totalStone) || 0)) * 1000) / 1000))}</b></td></tr>
           </tfoot>
         </table>
       </section>
@@ -90,11 +92,10 @@ export default function LoanReceipt({ data, company, wt }) {
       {hasAtt && (
         <section className="rc-box rc-att">
           <h4>{t('Attachments')}</h4>
-          {(c.photo || docs.length > 0) && (
+          {docs.length > 0 && (
             <div className="rc-att-group">
               <h5>{t('Pledger')}</h5>
               <div className="rc-photos">
-                {c.photo && <figure><img src={c.photo} alt="" /><figcaption>{t('Pledger photo')}</figcaption></figure>}
                 {docs.map((d, i) => (
                   <figure key={i} className="rc-doc"><img src={d} alt="" />
                     <figcaption>{docs.length > 1 ? t('ID proof photo {n}', { n: i + 1 }) : t('ID proof')}</figcaption></figure>

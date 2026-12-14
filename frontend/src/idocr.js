@@ -4,26 +4,35 @@
 
 // Photos are often taken with the card sideways or upside down. Each photo is read upright first;
 // if that does not look like an ID card, it is turned 90°, 270° and 180° and the best reading is kept.
+// Each image is a data URL, or { src, text, ocrSrc } for a PDF page: its own text is used as it is
+// (no OCR), else ocrSrc (a sharper copy) is read instead of src.
 export async function readIdPhotos(images, onProgress) {
+  const items = images.map((x) => (typeof x === 'string' ? { src: x } : x));
+  const todo = items.filter((x) => !x.text);
+  const texts = items.map((x) => x.text || '');
+  if (!todo.length) { onProgress?.(1); return parseIdText(texts); }
   const { createWorker } = await import('tesseract.js');
-  const steps = images.length * 4;
+  const steps = todo.length * 4;
   let base = 0;
   const worker = await createWorker('eng', 1, {
     logger: (m) => { if (m.status === 'recognizing text') onProgress?.(Math.min(0.99, (base + m.progress) / steps)); },
   });
   try {
-    const texts = [];
-    for (const [i, src] of images.entries()) {
+    let n = 0;
+    for (const [i, it] of items.entries()) {
+      if (it.text) continue;
+      const src = it.ocrSrc || it.src;
       let best = null;
       for (const [k, angle] of [0, 90, 270, 180].entries()) {
-        base = i * 4 + k;
+        base = n * 4 + k;
         const img = angle ? await rotate(src, angle) : src;
         const { data } = await worker.recognize(img);
         const score = scoreText(data.text) + (data.confidence || 0) / 25;
         if (!best || score > best.score) best = { score, text: data.text };
         if (scoreText(data.text) >= 3 && data.confidence >= 55) break; // clearly readable, no need to try other turns
       }
-      texts.push(best.text);
+      texts[i] = best.text;
+      n += 1;
     }
     onProgress?.(1);
     return parseIdText(texts);

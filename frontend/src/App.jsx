@@ -9,6 +9,8 @@ import CustomerList from './pages/CustomerList.jsx';
 import CustomerForm from './pages/CustomerForm.jsx';
 import LoanForm from './pages/LoanForm.jsx';
 import LoanList from './pages/LoanList.jsx';
+import InterestCollection from './pages/InterestCollection.jsx';
+import InterestRates from './pages/InterestRates.jsx';
 import Layout from './components/Layout.jsx';
 import PwaPrompt from './components/PwaPrompt.jsx';
 import Icon from './components/Icon.jsx';
@@ -46,8 +48,10 @@ export default function App() {
           <Route path="/loans/new" element={<Guard k="loans.new"><LoanForm /></Guard>} />
           <Route path="/loans" element={<Guard k="loans.list"><LoanList /></Guard>} />
           <Route path="/loans/:id/edit" element={<Guard k="loans.list"><LoanForm key="edit" /></Guard>} />
+          <Route path="/collections/interest" element={<Guard k="collections.interest"><InterestCollection /></Guard>} />
           <Route path="/config/users" element={<Guard k="config.users"><UserMaster /></Guard>} />
           <Route path="/config/menu-access" element={<Guard k="config.access"><MenuAccess /></Guard>} />
+          <Route path="/config/interest" element={<Guard k="config.interest"><InterestRates /></Guard>} />
           <Route path="/config/company" element={<Guard k="config.company"><CompanyMaster /></Guard>} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
