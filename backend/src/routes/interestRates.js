@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { getPool, sql } from '../db.js';
-import { requireAuth, requirePerm } from '../auth.js';
+import { requireAuth, requirePerm, requireAnyPerm } from '../auth.js';
 import { typeList } from '../articles.js';
 
 // Configuration -> Interest Rates: the rate (% per month) for a metal type and a loan amount range.
@@ -25,11 +25,15 @@ export async function ensureRateTable(pool) {
       Remarks      NVARCHAR(150) NULL,
       IsActive     BIT           NOT NULL DEFAULT 1,
       CreatedAt    DATETIME2     NOT NULL DEFAULT SYSUTCDATETIME()
-    );`);
+    );
+    -- price of the metal per gram (Rs), used for the Amount column of the loan form's articles
+    IF COL_LENGTH('dbo.InterestRates', 'RatePerGram') IS NULL ALTER TABLE dbo.InterestRates ADD RatePerGram DECIMAL(12,2) NULL;`);
   tableReady = true;
 }
 
 // The active rate that fits a loan: its metal type (or "all types") and amount; a type-specific rate wins over "all types"
+export const MAX_RATE = 30; // highest interest rate allowed (% per month), everywhere in the app
+
 export async function rateFor(pool, metalType, amount) {
   await ensureRateTable(pool);
   const { recordset } = await pool.request().input('t', sql.NVarChar(30), metalType || null).input('a', sql.Decimal(14, 2), Number(amount) || 0)
@@ -40,8 +44,32 @@ export async function rateFor(pool, metalType, amount) {
 }
 
 const LIST = `SELECT RateId AS id, MetalType AS metalType, MinAmount AS minAmount, MaxAmount AS maxAmount, RatePerMonth AS rate,
-                     Remarks AS remarks, IsActive AS isActive
+                     RatePerGram AS gramRate, Remarks AS remarks, IsActive AS isActive
               FROM dbo.InterestRates ORDER BY ISNULL(MetalType, N'~'), MinAmount, RateId`;
+
+// GET /api/interest-rates/for?type=Gold&amount=68000 -> {rate}: the configured rate for a new loan (null when none fits)
+r.get('/for', requireAnyPerm([['loans.new', 'view'], ['config.interest', 'view']]), async (req, res, next) => {
+  try {
+    const pool = await getPool();
+    const rate = await rateFor(pool, clean(req.query.type, 30), Number(req.query.amount) || 0);
+    res.json({ rate: rate == null ? null : Number(rate) });
+  } catch (e) { next(e); }
+});
+
+// GET /api/interest-rates/gram-rates -> {rates: {Gold: 6500, ...}, all: 6000|null}: Rs per gram by type, for the loan form.
+// Active rows with a gram rate only; for a type with several amount ranges the lowest range's rate is used.
+r.get('/gram-rates', requireAnyPerm([['loans.new', 'view'], ['config.interest', 'view']]), async (req, res, next) => {
+  try {
+    const pool = await getPool();
+    await ensureRateTable(pool);
+    const { recordset } = await pool.request().query(`SELECT MetalType AS metalType, RatePerGram AS gramRate FROM dbo.InterestRates
+      WHERE IsActive = 1 AND RatePerGram > 0 ORDER BY MinAmount DESC, RateId DESC`);
+    const rates = {};
+    let all = null;
+    for (const x of recordset) { if (x.metalType) rates[x.metalType] = Number(x.gramRate); else all = Number(x.gramRate); }
+    res.json({ rates, all });
+  } catch (e) { next(e); }
+});
 
 // GET /api/interest-rates -> all rates, plus the metal types to choose from
 r.get('/', requirePerm(['config.interest', 'collections.interest']), async (req, res, next) => {
@@ -58,10 +86,13 @@ function validate(b) {
   const minAmount = num(b.minAmount) ?? 0;
   const maxAmount = num(b.maxAmount);
   const rate = num(b.rate);
+  const gramRate = num(b.gramRate);
   if (!(minAmount >= 0 && minAmount < 1e12)) return { error: 'Amount from looks wrong' };
   if (maxAmount !== null && !(maxAmount > minAmount && maxAmount < 1e12)) return { error: 'Amount up to must be more than amount from' };
-  if (!(rate > 0 && rate < 100)) return { error: 'Enter the interest rate (% per month)' };
-  return { metalType, minAmount, maxAmount, rate, remarks: clean(b.remarks, 150), isActive: b.isActive !== false };
+  if (!(rate > 0)) return { error: 'Enter the interest rate (% per month)' };
+  if (rate > MAX_RATE) return { error: 'Interest rate can be at most 30%' };
+  if (gramRate !== null && !(gramRate >= 0 && gramRate < 1e9)) return { error: 'Rate per gram looks wrong' };
+  return { metalType, minAmount, maxAmount, rate, gramRate, remarks: clean(b.remarks, 150), isActive: b.isActive !== false };
 }
 
 // Two active rates for the same type must not cover the same amount
@@ -84,14 +115,14 @@ const save = (id) => async (req, res, next) => {
     if (await overlaps(pool, x, id)) return res.status(400).json({ error: 'Another active rate already covers this amount range for this type' });
     const q = pool.request().input('id', sql.Int, id || 0).input('t', sql.NVarChar(30), x.metalType)
       .input('min', sql.Decimal(14, 2), x.minAmount).input('max', sql.Decimal(14, 2), x.maxAmount)
-      .input('rate', sql.Decimal(5, 2), x.rate).input('remarks', sql.NVarChar(150), x.remarks).input('active', sql.Bit, x.isActive);
+      .input('rate', sql.Decimal(5, 2), x.rate).input('gram', sql.Decimal(12, 2), x.gramRate).input('remarks', sql.NVarChar(150), x.remarks).input('active', sql.Bit, x.isActive);
     if (id) {
-      const u = await q.query(`UPDATE dbo.InterestRates SET MetalType = @t, MinAmount = @min, MaxAmount = @max, RatePerMonth = @rate,
+      const u = await q.query(`UPDATE dbo.InterestRates SET MetalType = @t, MinAmount = @min, MaxAmount = @max, RatePerMonth = @rate, RatePerGram = @gram,
                                  Remarks = @remarks, IsActive = @active WHERE RateId = @id`);
       if (!u.rowsAffected[0]) return res.status(404).json({ error: 'Rate not found' });
     } else {
-      await q.query(`INSERT INTO dbo.InterestRates (MetalType, MinAmount, MaxAmount, RatePerMonth, Remarks, IsActive)
-                     VALUES (@t, @min, @max, @rate, @remarks, @active)`);
+      await q.query(`INSERT INTO dbo.InterestRates (MetalType, MinAmount, MaxAmount, RatePerMonth, RatePerGram, Remarks, IsActive)
+                     VALUES (@t, @min, @max, @rate, @gram, @remarks, @active)`);
     }
     const { recordset } = await pool.request().query(LIST);
     res.json({ rates: recordset });

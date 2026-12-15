@@ -153,3 +153,69 @@ CREATE TABLE dbo.InterestRates (
   IsActive     BIT           NOT NULL DEFAULT 1,
   CreatedAt    DATETIME2     NOT NULL DEFAULT SYSUTCDATETIME()
 );
+IF COL_LENGTH('dbo.InterestRates', 'RatePerGram') IS NULL ALTER TABLE dbo.InterestRates ADD RatePerGram DECIMAL(12,2) NULL;
+
+-- Configuration -> Loan No Settings: one loan number series per financial year (1 April - 31 March)
+IF OBJECT_ID('dbo.LoanNoSeries') IS NULL
+CREATE TABLE dbo.LoanNoSeries (
+  SeriesId   INT IDENTITY(1,1) PRIMARY KEY,
+  FinYear    NVARCHAR(7)  NOT NULL UNIQUE,         -- e.g. 2026-27
+  Prefix     NVARCHAR(10) NULL,
+  Suffix     NVARCHAR(10) NULL,
+  StartNo    INT          NOT NULL DEFAULT 1,
+  Digits     TINYINT      NOT NULL DEFAULT 0,      -- 0 = no leading zeros
+  YearFormat NVARCHAR(5)  NOT NULL DEFAULT 'none', -- none | full (2026-27) | short (26-27)
+  IsActive   BIT          NOT NULL DEFAULT 1,
+  CreatedAt  DATETIME2    NOT NULL DEFAULT SYSUTCDATETIME()
+);
+IF COL_LENGTH('dbo.LoanNoSeries', 'StartDate') IS NULL ALTER TABLE dbo.LoanNoSeries ADD StartDate DATE NULL, EndDate DATE NULL;
+IF COL_LENGTH('dbo.Loans', 'FinYear') IS NULL ALTER TABLE dbo.Loans ADD FinYear NVARCHAR(7) NULL;
+IF COL_LENGTH('dbo.Loans', 'LoanSeq') IS NULL ALTER TABLE dbo.Loans ADD LoanSeq INT NULL;
+
+-- Loans -> Loan Renewal: the old loan is closed as 'Renewed' and points to the new one, which points back
+IF COL_LENGTH('dbo.Loans', 'RenewedFromId') IS NULL ALTER TABLE dbo.Loans ADD RenewedFromId INT NULL;
+IF COL_LENGTH('dbo.Loans', 'RenewedToId') IS NULL ALTER TABLE dbo.Loans ADD RenewedToId INT NULL;
+IF COL_LENGTH('dbo.Loans', 'ClosedOn') IS NULL ALTER TABLE dbo.Loans ADD ClosedOn DATE NULL;
+
+-- Configuration -> Notification: notices shown under the bell from the reminder date (or start date) to the end date
+IF OBJECT_ID('dbo.Notifications', 'U') IS NULL
+CREATE TABLE dbo.Notifications (
+  NotificationId INT IDENTITY(1,1) PRIMARY KEY,
+  Type           NVARCHAR(30)  NOT NULL,
+  Title          NVARCHAR(150) NOT NULL,
+  Message        NVARCHAR(1000) NULL,
+  StartDate      DATE NOT NULL,
+  EndDate        DATE NOT NULL,
+  ReminderDate   DATE NULL,
+  IsActive       BIT NOT NULL DEFAULT 1,
+  CreatedBy      INT NULL,
+  CreatedAt      DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+);
+-- the types of notification (Configuration -> Notification -> Type: add / edit / delete)
+IF OBJECT_ID('dbo.NotificationTypes', 'U') IS NULL
+BEGIN
+  CREATE TABLE dbo.NotificationTypes (
+    TypeId    INT IDENTITY(1,1) PRIMARY KEY,
+    Name      NVARCHAR(30) NOT NULL UNIQUE,
+    SortOrder INT NOT NULL DEFAULT 0
+  );
+  INSERT INTO dbo.NotificationTypes (Name, SortOrder) VALUES (N'General', 1), (N'Loan due', 2), (N'Interest due', 3), (N'Holiday', 4),
+    (N'Gold rate', 5), (N'Offer', 6), (N'Meeting', 7), (N'Other', 8);
+END
+
+-- Company Master -> WhatsApp: number used to send messages to customers, and whose number it is (Shop / Owner)
+IF COL_LENGTH('dbo.Company', 'WhatsAppNo') IS NULL ALTER TABLE dbo.Company ADD WhatsAppNo NVARCHAR(20) NULL;
+IF COL_LENGTH('dbo.Company', 'WhatsAppOwner') IS NULL ALTER TABLE dbo.Company ADD WhatsAppOwner NVARCHAR(10) NULL;
+
+-- WhatsApp notifications: what the 11 AM job sent (one row per notification per day)
+IF OBJECT_ID('dbo.NotificationLog', 'U') IS NULL
+CREATE TABLE dbo.NotificationLog (
+  LogId          INT IDENTITY(1,1) PRIMARY KEY,
+  NotificationId INT NOT NULL,
+  SentOn         DATE NOT NULL,
+  SentTo         NVARCHAR(20) NULL,
+  Status         NVARCHAR(20) NOT NULL,
+  Error          NVARCHAR(300) NULL,
+  CreatedAt      DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+  CONSTRAINT UQ_NotificationLog UNIQUE (NotificationId, SentOn)
+);

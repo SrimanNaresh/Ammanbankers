@@ -81,7 +81,6 @@ export default function LoanReceipt({ data, company, wt }) {
       <section className="rc-box rc-amount">
         <div className="rc-grid">
           <div><span>{t('Loan amount')}</span><b className="rc-big">{data.principal ? inr(data.principal) : '—'}</b></div>
-          <div><span>{t('Approx. value of articles')}</span><b>{data.approxValue ? inr(data.approxValue) : '—'}</b></div>
           <div><span>{t('Agreed redemption period')}</span><b>{data.redeemMonths ? t(Number(data.redeemMonths) === 1 ? '{n} month' : '{n} months', { n: data.redeemMonths }) : t('Custom date')}</b></div>
           <div><span>{t('Agreed redemption date')}</span><b>{fmtDate(data.dueDate)}</b></div>
           {data.words && <div className="wide"><span>{t('Amount in words')}</span><b>{data.words}</b></div>}

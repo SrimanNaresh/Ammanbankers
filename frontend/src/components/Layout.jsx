@@ -9,6 +9,7 @@ import Icon from './Icon.jsx';
 import Modal from './Modal.jsx';
 import MobileMenu from './MobileMenu.jsx';
 import { LangToggle, useT } from '../i18n.jsx';
+import NotificationBell from './NotificationBell.jsx';
 
 function ChangePassword({ onClose }) {
   const [f, setF] = useState({ currentPassword: '', newPassword: '', confirm: '' });
@@ -111,6 +112,7 @@ export default function Layout({ children }) {
         <div className="top-right">
           <span className={`conn ${online ? '' : 'off'}`}><i />{online ? t('Connected') : t('Offline')}</span>
           <LangToggle />
+          <NotificationBell />
           <div className="user-menu" ref={um}>
             <button className="user-btn" onClick={() => setUserMenu(!userMenu)}>
               <span className="avatar">{(user?.username || 'U')[0].toUpperCase()}</span>

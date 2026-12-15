@@ -12,6 +12,15 @@ import customerRoutes from './routes/customers.js';
 import loanRoutes from './routes/loans.js';
 import collectionRoutes from './routes/collections.js';
 import interestRateRoutes from './routes/interestRates.js';
+import loanNoRoutes from './routes/loanNo.js';
+import renewalRoutes from './routes/renewals.js';
+import closureRoutes from './routes/closures.js';
+import reportRoutes from './routes/reports.js';
+import billingRoutes from './routes/billing.js';
+import notificationRoutes from './routes/notifications.js';
+import whatsappRoutes from './routes/whatsapp.js';
+import { waResume } from './whatsapp.js';
+import { startNotifyJob } from './notifyJob.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -42,6 +51,13 @@ app.use('/api/customers', customerRoutes);
 app.use('/api/loans', loanRoutes);
 app.use('/api/collections', collectionRoutes);
 app.use('/api/interest-rates', interestRateRoutes);
+app.use('/api/loan-no', loanNoRoutes);
+app.use('/api/renewals', renewalRoutes);
+app.use('/api/closures', closureRoutes);
+app.use('/api/reports', reportRoutes);
+app.use('/api/billing', billingRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/whatsapp', whatsappRoutes);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
 // React PWA build
@@ -71,4 +87,8 @@ app.use((err, req, res, next) => {
 
 const port = Number(process.env.PORT || 5220);
 const host = process.env.HOST || '127.0.0.1';
-app.listen(port, host, () => console.log(`Amman Bankers API on http://${host}:${port}`));
+app.listen(port, host, () => {
+  console.log(`Amman Bankers API on http://${host}:${port}`);
+  waResume(); // WhatsApp linked before: connect again
+  startNotifyJob(); // notifications on WhatsApp every day at 11 AM
+});

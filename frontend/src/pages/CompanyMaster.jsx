@@ -9,9 +9,70 @@ import PageHeader from '../components/PageHeader.jsx';
 import { useT } from '../i18n.jsx';
 
 const EMPTY = { companyName: '', tagline: '', address: '', city: '', state: 'Tamil Nadu', pincode: '', phone: '', mobile: '',
-  email: '', website: '', gstin: '', licenseNo: '', logo: '' };
+  email: '', website: '', gstin: '', licenseNo: '', logo: '', whatsappNo: '', whatsappOwner: 'Shop' };
+// wa.me needs the country code: a 10-digit Indian mobile gets 91 in front
+const waNumber = (v) => { const n = String(v || '').replace(/\D/g, ''); return n.length === 10 ? `91${n}` : n; };
 
 const toLogo = (file) => resizeImage(file, 256, 'image/png');
+
+// Link WhatsApp by scanning a QR code, then send a test or today's notifications
+function WhatsAppLink({ number, editable }) {
+  const t = useT();
+  const [st, setSt] = useState(null);
+  const [busy, setBusy] = useState('');
+  const [to, setTo] = useState('');
+  const [msg, setMsg] = useState(null);
+  const load = () => api('/whatsapp/status').then(setSt).catch(() => setSt({ state: 'disconnected' }));
+  useEffect(() => { load(); }, []);
+  useEffect(() => { if (!to && number) setTo(number); }, [number]); // eslint-disable-line react-hooks/exhaustive-deps
+  // while the QR is up (or it is connecting) check every 2 seconds
+  useEffect(() => {
+    if (!st || !['qr', 'connecting'].includes(st.state)) return undefined;
+    const tm = setInterval(load, 2000);
+    return () => clearInterval(tm);
+  }, [st?.state]); // eslint-disable-line react-hooks/exhaustive-deps
+  const run = async (key, path, body) => {
+    setBusy(key); setMsg(null);
+    try { return await api(path, { method: 'POST', body }); } catch (x) { setMsg({ err: true, text: t(x.message) }); return null; } finally { setBusy(''); }
+  };
+  const connect = async () => { const r = await run('connect', '/whatsapp/connect'); if (r) setSt(r); };
+  const logout = async () => { if (!window.confirm(t('Disconnect WhatsApp from this app?'))) return; const r = await run('logout', '/whatsapp/logout'); if (r) setSt(r); };
+  const test = async () => {
+    const r = await run('test', '/whatsapp/test', { to });
+    if (r) { setMsg({ text: t('Test message sent to {n}', { n: r.to }) }); toast(t('Test message sent to {n}', { n: r.to })); }
+  };
+  const sendDue = async () => {
+    const r = await run('due', '/whatsapp/send-due');
+    if (!r) return;
+    if (r.skipped) setMsg({ err: true, text: t(r.skipped) });
+    else setMsg({ text: r.sent.length ? t('{n} notifications sent to {to}', { n: r.sent.filter((x) => x.status === 'Sent').length, to: r.to }) : t('Nothing more to send today: every due notification was already sent.') });
+  };
+  if (!st) return <div className="wa-status"><span>{t('Loading…')}</span></div>;
+  const on = st.state === 'connected';
+  return (
+    <>
+      <div className={`wa-status${on ? ' on' : ''}`}>
+        <span>{on ? <>{t('WhatsApp is connected')}{st.me ? <b> · +{st.me}</b> : null}. {t('Notifications are sent every day at 11 AM to the number above.')}</>
+          : st.state === 'qr' ? t('Open WhatsApp on the phone → Linked devices → Link a device, and scan this code.')
+          : st.state === 'connecting' ? t('Connecting…')
+          : st.error ? t(st.error) : t('WhatsApp is not connected yet. Connect it once with the shop phone to send notifications directly.')}</span>
+        {editable && (on
+          ? <button type="button" className="btn ghost-2" onClick={logout} disabled={!!busy}>{t('Disconnect')}</button>
+          : st.state !== 'qr' && <button type="button" className="btn" onClick={connect} disabled={!!busy || st.state === 'connecting'}>
+              <Icon name="whatsapp" size={16} /> {busy === 'connect' || st.state === 'connecting' ? t('Connecting…') : t('Connect WhatsApp')}</button>)}
+      </div>
+      {st.state === 'qr' && st.qr && <div className="wa-qr"><img src={st.qr} alt={t('WhatsApp QR code')} /><small>{t('The code changes every few seconds; this page updates by itself.')}</small></div>}
+      {on && editable && (
+        <div className="wa-test">
+          <label>{t('Send a test to')}<input value={to} onChange={(e) => setTo(e.target.value.replace(/[^\d+\s-]/g, '').slice(0, 20))} inputMode="tel" placeholder="9843998950" /></label>
+          <button type="button" className="btn" onClick={test} disabled={!!busy || !to}><Icon name="whatsapp" size={16} /> {busy === 'test' ? t('Sending…') : t('Send test')}</button>
+          <button type="button" className="btn ghost-2" onClick={sendDue} disabled={!!busy}><Icon name="bell" size={16} /> {busy === 'due' ? t('Sending…') : t('Send today\'s notifications now')}</button>
+        </div>
+      )}
+      {msg && <p className={msg.err ? 'error' : 'hint wa-ok'}>{msg.text}</p>}
+    </>
+  );
+}
 
 export default function CompanyMaster() {
   const { can } = useAuth();
@@ -28,6 +89,7 @@ export default function CompanyMaster() {
     api('/company').then(({ company }) => {
       const v = { ...EMPTY };
       if (company) Object.keys(EMPTY).forEach((k) => { v[k] = company[k] ?? ''; });
+      if (!v.whatsappOwner) v.whatsappOwner = 'Shop';
       setF(v); setSaved(JSON.stringify(v)); setUpdatedAt(company?.updatedAt || null);
     }).catch((e) => setError(e.message));
   }, []);
@@ -104,6 +166,29 @@ export default function CompanyMaster() {
             <label>GSTIN<input value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} maxLength={15} placeholder={t('15 characters')} /></label>
             <label>{t('Pawnbroker licence no')}<input value={f.licenseNo} onChange={set('licenseNo')} maxLength={50} /></label>
           </fieldset>
+        </div>
+
+        <div className="panel wa-panel">
+          <div className="wa-head">
+            <span className="wa-ic"><Icon name="whatsapp" size={22} /></span>
+            <div><h3>WhatsApp</h3><small>{t('Number used to send messages and receipts to customers')}</small></div>
+          </div>
+          <fieldset className="wa-grid" disabled={!editable}>
+            <div className="field">
+              <span className="field-label">{t('Number belongs to')}</span>
+              <div className="seg wa-seg">
+                {[['Shop', 'Shop'], ['Owner', 'Owner']].map(([k, l]) => (
+                  <button type="button" key={k} className={f.whatsappOwner === k ? 'on' : ''} onClick={() => setF({ ...f, whatsappOwner: k })}>{t(l)}</button>
+                ))}
+              </div>
+            </div>
+            <label>{t(f.whatsappOwner === 'Owner' ? 'Owner WhatsApp Number' : 'Shop WhatsApp Number')}
+              <input value={f.whatsappNo} onChange={(e) => setF({ ...f, whatsappNo: e.target.value.replace(/[^\d+\s-]/g, '').slice(0, 20) })}
+                     inputMode="tel" maxLength={20} placeholder={f.mobile || '9876543210'} />
+              <small className="muted-cell">{t('10-digit mobile, or with country code')}</small>
+            </label>
+          </fieldset>
+          <WhatsAppLink number={f.whatsappNo} editable={editable} />
         </div>
 
         {error && <div className="error">{error}</div>}

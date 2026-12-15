@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { getPool, sql } from '../db.js';
 import { requireAuth, requirePerm } from '../auth.js';
-import { rateFor } from './interestRates.js';
+import { rateFor, MAX_RATE } from './interestRates.js';
 
 // Interest Collection: interest received on an open loan, for exact days, at a rate (% per month) typed on the screen.
 // Each collection is a row in dbo.Payments with Kind = 'Interest' and the period it covers (FromDate -> ToDate).
@@ -20,7 +20,7 @@ const MODES = ['Cash', 'UPI', 'Card', 'Bank transfer', 'Cheque'];
 
 // Extra Payments columns, added on first use (also in database/schema.sql)
 let colsReady = false;
-async function payCols(pool) {
+export async function payCols(pool) {
   if (colsReady) return;
   await pool.request().query(`
     IF COL_LENGTH('dbo.Payments', 'Kind') IS NULL ALTER TABLE dbo.Payments ADD Kind NVARCHAR(20) NULL;
@@ -124,7 +124,8 @@ r.post('/interest', requirePerm('collections.interest', 'add'), async (req, res,
   const mode = MODES.includes(b.mode) ? b.mode : 'Cash';
   if (!(loanId > 0)) return res.status(400).json({ error: 'Choose the loan' });
   if (!isDate(b.toDate)) return res.status(400).json({ error: 'Enter the interest up to date' });
-  if (!(rate > 0 && rate < 100)) return res.status(400).json({ error: 'Enter the interest rate (% per month)' });
+  if (!(rate > 0)) return res.status(400).json({ error: 'Enter the interest rate (% per month)' });
+  if (rate > MAX_RATE) return res.status(400).json({ error: 'Interest rate can be at most 30%' });
   if (!(amount > 0 && amount < 1e12)) return res.status(400).json({ error: 'Enter the amount received' });
   const pool = await getPool();
   const tx = new sql.Transaction(pool);

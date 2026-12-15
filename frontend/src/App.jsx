@@ -11,6 +11,12 @@ import LoanForm from './pages/LoanForm.jsx';
 import LoanList from './pages/LoanList.jsx';
 import InterestCollection from './pages/InterestCollection.jsx';
 import InterestRates from './pages/InterestRates.jsx';
+import LoanNoSettings from './pages/LoanNoSettings.jsx';
+import LoanRenewal from './pages/LoanRenewal.jsx';
+import LoanClosure from './pages/LoanClosure.jsx';
+import { OutstandingReport, OverdueReport, CollectionReport } from './pages/Reports.jsx';
+import { Receipts, DayBook } from './pages/Billing.jsx';
+import NotificationSettings from './pages/NotificationSettings.jsx';
 import Layout from './components/Layout.jsx';
 import PwaPrompt from './components/PwaPrompt.jsx';
 import Icon from './components/Icon.jsx';
@@ -46,12 +52,21 @@ export default function App() {
           <Route path="/customers/new" element={<Guard k="customers.register"><CustomerForm /></Guard>} />
           <Route path="/customers/:id/edit" element={<Guard k="customers.list"><CustomerForm /></Guard>} />
           <Route path="/loans/new" element={<Guard k="loans.new"><LoanForm /></Guard>} />
+          <Route path="/loans/renewal" element={<Guard k="loans.renewal"><LoanRenewal /></Guard>} />
+          <Route path="/loans/closure" element={<Guard k="loans.closure"><LoanClosure /></Guard>} />
+          <Route path="/reports/outstanding" element={<Guard k="reports.outstanding"><OutstandingReport /></Guard>} />
+          <Route path="/reports/overdue" element={<Guard k="reports.overdue"><OverdueReport /></Guard>} />
+          <Route path="/reports/collection" element={<Guard k="reports.collection"><CollectionReport /></Guard>} />
+          <Route path="/billing/receipts" element={<Guard k="billing.receipts"><Receipts /></Guard>} />
+          <Route path="/billing/daybook" element={<Guard k="billing.daybook"><DayBook /></Guard>} />
           <Route path="/loans" element={<Guard k="loans.list"><LoanList /></Guard>} />
           <Route path="/loans/:id/edit" element={<Guard k="loans.list"><LoanForm key="edit" /></Guard>} />
           <Route path="/collections/interest" element={<Guard k="collections.interest"><InterestCollection /></Guard>} />
           <Route path="/config/users" element={<Guard k="config.users"><UserMaster /></Guard>} />
           <Route path="/config/menu-access" element={<Guard k="config.access"><MenuAccess /></Guard>} />
           <Route path="/config/interest" element={<Guard k="config.interest"><InterestRates /></Guard>} />
+          <Route path="/config/loan-no" element={<Guard k="config.loanno"><LoanNoSettings /></Guard>} />
+          <Route path="/config/notification" element={<Guard k="config.notify"><NotificationSettings /></Guard>} />
           <Route path="/config/company" element={<Guard k="config.company"><CompanyMaster /></Guard>} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

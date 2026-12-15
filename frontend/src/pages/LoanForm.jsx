@@ -27,13 +27,15 @@ const addMonths = (d, m) => {
 };
 const digits = (v, n) => v.replace(/\D/g, '').slice(0, n);
 const money = (v) => v.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1').replace(/(\.\d{0,2}).*/, '$1').slice(0, 13);
+const MAX_RATE = 30; // highest interest rate allowed (% per month), same as the server
+const rateIn = (v) => v.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1').replace(/(\.\d{0,2}).*/, '$1').slice(0, 5);
 const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
 
 const EMPTY = () => ({
   loanNo: '', loanDate: today(), principal: '', redeemMonths: '1', dueDate: addMonths(today(), 1),
   sgrams: '', smg: '', // stone weight of all the articles, entered under the table
-  itemCount: '', approxValue: '', remarks: '', items: [{ metalType: 'Gold', description: '', qty: '1', grams: '', mg: '', photo: null }],
+  itemCount: '', approxValue: '', interestRate: '', remarks: '', items: [{ metalType: 'Gold', description: '', qty: '1', grams: '', mg: '', photo: null }],
 });
 
 function CustomerPick({ value, onPick }) {
@@ -64,11 +66,9 @@ function CustomerPick({ value, onPick }) {
       <div className="cust-chosen">
         <span className="avatar">{value.customerName[0].toUpperCase()}</span>
         <div className="grow">
-          <strong>{value.customerName} <small className="code">{value.code}</small></strong>
-          <small>{[value.relationName && `${value.relationType || ''} ${value.relationName}`.trim(), value.mobile, value.city].filter(Boolean).join(' · ')}</small>
-          {value.address && <small>{value.address}</small>}
-          {value.nomineeName && <small>{t('Nominee')}: {value.nomineeName}</small>}
-          {value.openLoans > 0 && <small className="warn-txt">{t('{n} open loans', { n: value.openLoans })}</small>}
+          {/* name and mobile only: everything else is in the Customer details card below */}
+          <strong>{value.customerName}</strong>
+          {value.mobile && <small className="cust-mob"><Icon name="phone" size={13} /> {value.mobile}</small>}
         </div>
         <button type="button" className="btn sm ghost-2" onClick={() => { onPick(null); setQ(''); }}>{t('Change')}</button>
       </div>
@@ -109,7 +109,7 @@ const fromLoan = (l) => {
     loanNo: l.loanNo, loanDate: ymd(l.loanDate), principal: String(Number(l.principal)),
     redeemMonths: l.redeemMonths ? String(l.redeemMonths) : '', dueDate: ymd(l.dueDate),
     itemCount: l.itemCount ? String(l.itemCount) : '', approxValue: l.approxValue != null ? String(Number(l.approxValue)) : '',
-    remarks: l.remarks || '', 
+    remarks: l.remarks || '', interestRate: Number(l.interestRate) > 0 ? String(Number(l.interestRate)) : '',
     sgrams: sw ? String(Math.floor(sw)) : '', smg: sw ? String(Math.round((sw % 1) * 1000)) : '',
     items: l.items.length ? l.items.map((i) => ({ metalType: i.metalType || '', description: i.description, qty: String(i.qty || 1), ...parts(single ?? Number(i.weight)), photo: i.photo || null }))
       : [{ metalType: 'Gold', description: '', qty: '1', grams: '', mg: '', photo: null }],
@@ -129,6 +129,9 @@ export default function LoanForm() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [countTouched, setCountTouched] = useState(false);
+  const [rateTouched, setRateTouched] = useState(false); // interest rate typed by hand (else it comes from Configuration -> Interest Rates)
+  const [approxTouched, setApproxTouched] = useState(false); // Approx. value typed by hand (else it follows the articles' amount)
+  const [gram, setGram] = useState({ rates: {}, all: null }); // Rs per gram by type, from Configuration -> Interest Rates
   const [custInfo, setCustInfo] = useState(null); // full details of the chosen pledger (for the receipt)
   const [company, setCompany] = useState(null);
   const [printData, setPrintData] = useState(null);
@@ -147,9 +150,21 @@ export default function LoanForm() {
   const [articles, setArticles] = useState(ARTICLES);
   const [types, setTypes] = useState(['Gold', 'Silver']);
 
-  const loadNo = () => api('/loans/next-no').then((d) => setF((x) => ({ ...x, loanNo: d.loanNo }))).catch((e) => setError(e.message));
+  // Next loan number for the loan date: its financial year picks the series in Configuration -> Loan No Settings
+  const [noInfo, setNoInfo] = useState(null); // {finYear, configured}: whether the loan date has Loan No settings
+  const loadNo = (date) => api(`/loans/next-no?date=${encodeURIComponent(date || today())}`)
+    .then((d) => { setF((x) => ({ ...x, loanNo: d.loanNo })); setNoInfo({ finYear: d.finYear, configured: !!d.configured }); })
+    .catch((e) => setError(e.message));
+  const fy = (d) => { const [y, m] = String(d || '').split('-').map(Number); return y ? (m >= 4 ? y : y - 1) : 0; };
+  const loanFy = fy(f.loanDate);
+  // the series is picked by its start - end dates, so ask again whenever the loan date changes
   useEffect(() => {
-    if (!editId) { loadNo(); return; }
+    if (editId || !loanFy) return undefined;
+    const tm = setTimeout(() => loadNo(f.loanDate), 300);
+    return () => clearTimeout(tm);
+  }, [f.loanDate]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!editId) return;
     api(`/loans/${editId}`).then(({ loan }) => {
       if (loan.status !== 'Open') { setError(t('Only open loans can be edited')); return; }
       const nf = fromLoan(loan);
@@ -157,12 +172,15 @@ export default function LoanForm() {
       setCust({ ...loan.customer, customerName: loan.customerName, code: loan.code });
       const lines = nf.items.filter((i) => i.description.trim()).length;
       setCountTouched(String(lines) !== nf.itemCount);
+      setApproxTouched(true);
+      setRateTouched(true);
       setNoWeights(loan.items.length > 1 && loan.items.some((i) => i.weight == null));
       setLoaded(true);
     }).catch((e) => setError(e.message));
   }, [editId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { api('/loans/articles').then((d) => setArticles(d.articles)).catch(() => {}); }, []);
   useEffect(() => { api('/loans/types').then((d) => setTypes(d.articles)).catch(() => {}); }, []);
+  useEffect(() => { api('/interest-rates/gram-rates').then((d) => setGram({ rates: d.rates || {}, all: d.all ?? null })).catch(() => {}); }, []);
 
   const set = (k, fn) => (e) => setF({ ...f, [k]: fn ? fn(e.target.value) : e.target.value });
   // No. of articles (urupadi) = number of article lines entered, not the sum of their Qty
@@ -170,12 +188,27 @@ export default function LoanForm() {
   const itemCount = countTouched ? f.itemCount : (lineCount ? String(lineCount) : '');
   const itemWeight = (i) => (Number(i.grams) || 0) + (Number(i.mg) || 0) / 1000;
   const weight = Math.round(f.items.reduce((s, i) => s + itemWeight(i), 0) * 1000) / 1000;
+  // Amount of an article = rate per gram of its type (Configuration -> Interest Rates; else the "All types" rate) x its weight
+  const gramRate = (type) => {
+    const k = Object.keys(gram.rates).find((x) => x.toLowerCase() === String(type || '').trim().toLowerCase());
+    return k ? gram.rates[k] : gram.all;
+  };
+  const itemAmount = (i) => { const r = gramRate(i.metalType); return r > 0 ? Math.round(r * itemWeight(i) * 100) / 100 : null; };
+  const totalAmount = Math.round(f.items.reduce((s, i) => s + (itemAmount(i) || 0), 0) * 100) / 100;
+  const amtText = (n) => Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   // weight = net weight: the sum of the articles' "Weight incl. deduction". Gross weight is entered for the whole loan.
   // Gross weight = total of "Weight incl. deduction"; Net weight = Gross weight - Stone weight (entered)
   const grossTotal = weight;
   const stoneTotal = Math.round(((Number(f.sgrams) || 0) + (Number(f.smg) || 0) / 1000) * 1000) / 1000;
   const stoneOver = stoneTotal > 0 && stoneTotal >= grossTotal - 1e-9;
   const netWeight = Math.max(0, Math.round((grossTotal - stoneTotal) * 1000) / 1000);
+  // Stone amount = stone weight at the articles' average rate per gram (= the type's rate when all articles are one type);
+  // Net amount = Gross amount - Stone amount
+  const stoneAmount = totalAmount > 0 && grossTotal > 0 && stoneTotal > 0 && !stoneOver
+    ? Math.round(totalAmount * stoneTotal / grossTotal * 100) / 100 : 0;
+  const netAmount = Math.max(0, Math.round((totalAmount - stoneAmount) * 100) / 100);
+  // Approx. value of articles follows the Net amount until it is typed in by hand
+  const approxValue = approxTouched || !(netAmount > 0) ? f.approxValue : String(Math.round(netAmount));
   // A worked-out weight shown like the boxes you type in: [ 5 ] g [ 010 ] mg, read only
   const wtBoxes = (w, label) => {
     const total = Math.round((Number(w) || 0) * 1000);
@@ -198,7 +231,21 @@ export default function LoanForm() {
   const setPeriod = (m) => setF({ ...f, redeemMonths: m, dueDate: m ? addMonths(f.loanDate, m) : f.dueDate });
   const setLoanDate = (e) => setF({ ...f, loanDate: e.target.value, dueDate: f.redeemMonths ? addMonths(e.target.value, f.redeemMonths) : f.dueDate });
 
-  const overValue = f.approxValue && f.principal && Number(f.principal) > Number(f.approxValue);
+  // Interest rate: the Configuration -> Interest Rates rate for the first article's type and the loan amount, until typed in by hand
+  const loanType = f.items.find((i) => i.metalType)?.metalType || '';
+  useEffect(() => {
+    if (rateTouched || !(Number(f.principal) > 0)) return undefined;
+    const tm = setTimeout(() => {
+      api(`/interest-rates/for?type=${encodeURIComponent(loanType)}&amount=${Number(f.principal)}`)
+        .then((d) => { if (d.rate > 0) setF((x) => ({ ...x, interestRate: String(Math.min(Number(d.rate), MAX_RATE)) })); })
+        .catch(() => {});
+    }, 400);
+    return () => clearTimeout(tm);
+  }, [f.principal, loanType, rateTouched]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rateOver = Number(f.interestRate) > MAX_RATE;
+  const monthInterest = Number(f.principal) > 0 && Number(f.interestRate) > 0 ? Math.round(Number(f.principal) * Number(f.interestRate) / 100 * 100) / 100 : 0;
+
+  const overValue = approxValue && f.principal && Number(f.principal) > Number(approxValue);
 
   async function save(e) {
     e.preventDefault();
@@ -207,13 +254,14 @@ export default function LoanForm() {
     if (f.items.some((i) => i.description.trim() && !(itemWeight(i) > 0))) return fail(t('Enter the weight of each article'));
     if (stoneOver) return fail(t('Stone weight must be less than the gross weight'));
     if (!(weight > 0)) return fail(t('Enter the weight of the articles'));
+    if (Number(f.interestRate) > MAX_RATE) return fail(t('Interest rate can be at most 30%'));
     if (f.items.filter((i) => i.photo).length > 10) return fail(t('At most 10 article photos per loan'));
     setBusy(true); setError('');
     try {
       const r = await api(editId ? `/loans/${editId}` : '/loans', { method: editId ? 'PUT' : 'POST', body: {
         loanNo: f.loanNo, autoNo: !editId, customerId: cust.id, loanDate: f.loanDate, principal: Number(f.principal),
-        interestRate: 0, grossWeight: Math.round(weight * 1000) / 1000,
-        itemCount: Number(itemCount), approxValue: f.approxValue === '' ? null : Number(f.approxValue),
+        interestRate: Number(f.interestRate) || 0, grossWeight: Math.round(weight * 1000) / 1000,
+        itemCount: Number(itemCount), approxValue: approxValue === '' ? null : Number(approxValue),
         redeemMonths: f.redeemMonths ? Number(f.redeemMonths) : null, dueDate: f.dueDate || null, remarks: f.remarks,
         items: f.items.map((i) => ({ metalType: i.metalType, description: i.description, qty: Number(i.qty) || 1, weight: Math.round(itemWeight(i) * 1000) / 1000, photo: i.photo || null })),
         totalStone: stoneTotal > 0 ? stoneTotal : null,
@@ -227,7 +275,7 @@ export default function LoanForm() {
       }
       if (printAfter.current) setPrintData({ ...receiptData(false), loanNo: r.loanNo });
       printAfter.current = false;
-      setF(EMPTY()); setCust(null); setCustInfo(null); setCountTouched(false); window.scrollTo(0, 0); loadNo();
+      setF(EMPTY()); setCust(null); setCustInfo(null); setCountTouched(false); setApproxTouched(false); setRateTouched(false); window.scrollTo(0, 0); loadNo(today());
     } catch (x) { printAfter.current = false; setError(x.message); } finally { setBusy(false); }
   }
 
@@ -236,7 +284,7 @@ export default function LoanForm() {
     customer: custInfo && cust && custInfo.id === cust.id ? custInfo : cust,
     items: f.items.map((i) => ({ metalType: i.metalType, description: i.description, qty: i.qty, weight: itemWeight(i), photo: i.photo })),
     totalStone: stoneTotal,
-    totalWeight: weight, itemCount, approxValue: f.approxValue, principal: f.principal,
+    totalWeight: weight, itemCount, approxValue, principal: f.principal,
     words: Number(f.principal) > 0 ? inWords(f.principal) : '', remarks: f.remarks, draft,
   });
   const ready = !!cust && lineCount > 0 && f.items.every((i) => !i.description.trim() || itemWeight(i) > 0) && Number(f.principal) > 0;
@@ -339,6 +387,14 @@ export default function LoanForm() {
                            title={t('Given automatically when the loan is saved')} /></label>}
               <label>{t('Loan date *')}<input type="date" value={f.loanDate} onChange={setLoanDate} max={today()} required /></label>
             </div>
+            {/* the loan date has no Loan No settings: the plain number (last + 1) is used */}
+            {!editId && noInfo && !noInfo.configured && (
+              <p className="ln-note">
+                <Icon name="alert" size={14} />
+                <span>{t('No Loan No settings for {fy}: the plain number is used.', { fy: noInfo.finYear })}</span>
+                {can('config.loanno', 'add') && <Link to="/config/loan-no">{t('Set up Loan No')}</Link>}
+              </p>
+            )}
           </div>
           <div id="tab-articles" className="loan-part" data-sec="articles">
           {/* Pledged articles as a table: one row per article, one cell per box; "Add article" below the last row */}
@@ -346,7 +402,7 @@ export default function LoanForm() {
             <div className="items-head" role="row">
               <span className="tc c" role="columnheader">#</span><span className="tc" role="columnheader">{t('Type')}</span>
               <span className="tc" role="columnheader">{t('Article description')}</span><span className="tc c" role="columnheader">{t('Qty')}</span>
-              <span className="tc" role="columnheader">{t('Weight incl. deduction *')}</span><span className="tc c" role="columnheader">{t('Photo')}</span>
+              <span className="tc" role="columnheader">{t('Weight incl. deduction *')}</span><span className="tc r" role="columnheader">{t('Amount (₹)')}</span><span className="tc c" role="columnheader">{t('Photo')}</span>
               <span className="tc" role="columnheader"><span className="sr-only">{t('Remove')}</span></span>
             </div>
             {f.items.map((it, i) => (
@@ -372,6 +428,14 @@ export default function LoanForm() {
                     <span>{t('mg')}</span>
                   </div>
                 </div>
+                <div className="tc r amt-cell" role="cell" data-label={t('Amount')}>
+                  {(() => {
+                    const a = itemAmount(it); const r = gramRate(it.metalType);
+                    return r > 0
+                      ? <span className="amt" title={t('{rate}/g × {w}', { rate: inr(r), w: wtText(itemWeight(it)) })}>{amtText(a)}</span>
+                      : <span className="amt none" title={t('No rate per gram for {type} in Configuration → Interest Rates', { type: it.metalType || '—' })}>—</span>;
+                  })()}
+                </div>
                 <div className="tc c" role="cell">
                   <ArticlePhoto value={it.photo} onChange={(v) => setItem(i, 'photo', v)} title={it.description || t('Article {n}', { n: i + 1 })} />
                 </div>
@@ -385,6 +449,7 @@ export default function LoanForm() {
             <div className="items-total net" role="row">
               <div className="tc tl" role="cell">{t('Gross weight')}</div>
               <div className="tc" role="cell">{wtBoxes(grossTotal, t('Gross weight'))}</div>
+              <div className="tc r amt-cell" role="cell"><span className="amt gross" aria-label={t('Gross amount')}>{totalAmount > 0 ? amtText(totalAmount) : '—'}</span></div>
               <div className="tc" role="cell" />
             </div>
             <div className="items-total" role="row">
@@ -397,11 +462,17 @@ export default function LoanForm() {
                   <span>{t('mg')}</span>
                 </div>
               </div>
+              <div className="tc r amt-cell" role="cell">
+                {stoneAmount > 0 && <span className="amt stone" aria-label={t('Stone amount')}>− {amtText(stoneAmount)}</span>}
+              </div>
               <div className="tc" role="cell" />
             </div>
             <div className="items-total net" role="row">
               <div className="tc tl" role="cell">{t('Net weight')}</div>
               <div className="tc" role="cell">{wtBoxes(netWeight, t('Net weight'))}</div>
+              <div className="tc r amt-cell" role="cell">
+                {totalAmount > 0 && <span className="amt tot" aria-label={t('Net amount')}>{amtText(netAmount)}</span>}
+              </div>
               <div className="tc" role="cell" />
             </div>
             {stoneOver && <p className="items-warn">{t('Stone weight must be less than the gross weight')}</p>}
@@ -412,24 +483,38 @@ export default function LoanForm() {
           <h3 className="loan-sec">{secHead(tabs[1], 2)}</h3>
           <div id="tab-amount" className="loan-part" data-sec="amount">
           {/* one row: No. of articles, Approx. value, Loan amount, redemption period, redemption date */}
-          <div className="form five six">
-            <label>{t('No. of articles (urupadi) *')}
+          <div className="form five six seven amt-row">
+            <label><span className="lbl" title={t('No. of articles (urupadi) *')}>{t('No. of articles *')}</span>
               <input value={itemCount} onChange={(e) => { setCountTouched(true); setF({ ...f, itemCount: digits(e.target.value, 4) }); }} inputMode="numeric" required />
             </label>
-            <label>{t('Approx. value of articles (₹)')}<input value={f.approxValue} onChange={set('approxValue', money)} inputMode="decimal" placeholder="70000" /></label>
-            <label>{t('Loan amount (₹) *')}<input value={f.principal} onChange={set('principal', money)} inputMode="decimal" required placeholder="68000" /></label>
-            <label>{t('Agreed redemption period')}
+            <label><span className="lbl" title={t('Approx. value of articles (₹)')}>{t('Approx. value (₹)')}</span><input value={approxValue} onChange={(e) => { setApproxTouched(true); setF({ ...f, approxValue: money(e.target.value) }); }} inputMode="decimal" placeholder="70000"
+              title={approxTouched ? '' : t('Net amount of the articles; type to change')} /></label>
+            <label><span className="lbl" title={t('Loan amount (₹) *')}>{t('Loan amount (₹) *')}</span><input value={f.principal} onChange={set('principal', money)} inputMode="decimal" required placeholder="68000" /></label>
+            <label><span className="lbl" title={t('Interest rate (% per month)')}>{t('Interest % / month')}</span>
+              <input value={f.interestRate} onChange={(e) => { setRateTouched(true); setF({ ...f, interestRate: rateIn(e.target.value) }); }}
+                     inputMode="decimal" placeholder="1.5" aria-invalid={rateOver || undefined} className={rateOver ? 'bad' : ''}
+                     title={t('At most {n}%. Filled from Configuration → Interest Rates; type to change.', { n: MAX_RATE })} />
+            </label>
+            <label><span className="lbl" title={t('Agreed redemption period')}>{t('Redemption period')}</span>
               <select value={f.redeemMonths} onChange={(e) => setPeriod(e.target.value)}>
                 {PERIODS.map((m) => <option key={m} value={m}>{t(m === 1 ? '{n} month' : '{n} months', { n: m })}</option>)}
                 <option value="">{t('Custom date')}</option>
               </select>
             </label>
-            <label>{t('Agreed redemption date')}<input type="date" value={f.dueDate} min={f.loanDate}
+            <label><span className="lbl" title={t('Agreed redemption date')}>{t('Redemption date')}</span><input type="date" value={f.dueDate} min={f.loanDate}
               onChange={(e) => setF({ ...f, dueDate: e.target.value, redeemMonths: '' })} /></label>
             {/* Renewal date: worked out from the loan date (+ 11 months), read only */}
-            <label>{t('Renewal date')}<input type="date" value={addMonths(f.loanDate, 11)} readOnly tabIndex={-1} className="total-wt"
+            <label><span className="lbl" title={t('Renewal date')}>{t('Renewal date')}</span><input type="date" value={addMonths(f.loanDate, 11)} readOnly tabIndex={-1} className="total-wt"
               title={t('Loan date + 11 months')} /></label>
-            {f.principal && <p className="hint span-all words">{inr(f.principal)} · {inWords(f.principal)}</p>}
+            {f.principal && (
+              <p className="hint span-all words loan-words">
+                <span>{inr(f.principal)} · {inWords(f.principal)}</span>
+                {/* interest for one month = loan amount x rate% */}
+                {monthInterest > 0 && <span className="month-int">{t('Interest per month')}: <b>{inr(monthInterest)}</b>
+                  <small>({inr(f.principal)} × {Number(f.interestRate)}%)</small></span>}
+              </p>
+            )}
+            {rateOver && <p className="hint span-all warn-txt">{t('Interest rate can be at most 30%')}</p>}
             {overValue && <p className="hint span-all warn-txt">{t('Loan amount is more than the approximate value of the articles.')}</p>}
             <label className="span-all">{t('Remarks')}<input value={f.remarks} onChange={set('remarks')} maxLength={250} /></label>
           </div>

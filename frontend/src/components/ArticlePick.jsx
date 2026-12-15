@@ -8,6 +8,7 @@ import Icon from './Icon.jsx';
 // Article description box with its own dropdown (always below the box).
 // The list's footer lets staff add, rename and remove the article names kept on the server.
 // kind="type" serves the article type list (Gold, Silver, ...) at /loans/types the same way.
+// Other lists pass their own `path` (GET/POST/PUT/DELETE returning { articles: [names] }) and `perm` (menu key for add/edit/delete).
 const TEXT = {
   article: { added: 'Article "{n}" added', renamed: 'Article renamed to "{n}"', removeQ: 'Remove "{n}" from the article list?',
     removed: 'Article "{n}" removed', none: 'No articles yet.', noMatch: 'No article matches “{q}”.', newName: 'New article name',
@@ -16,9 +17,9 @@ const TEXT = {
     removed: 'Type "{n}" removed', none: 'No types yet.', noMatch: 'No type matches “{q}”.', newName: 'New type name',
     name: 'Type name', tapEdit: 'Tap a type to rename it', tapDel: 'Tap a type to remove it', show: 'Show types' },
 };
-export default function ArticlePick({ value, onChange, articles, setArticles, required, placeholder, label, kind = 'article' }) {
-  const path = kind === 'type' ? '/loans/types' : '/loans/articles';
-  const tx = TEXT[kind];
+export default function ArticlePick({ value, onChange, articles, setArticles, required, placeholder, label, kind = 'article', path: pathIn, perm = 'loans.new' }) {
+  const path = pathIn || (kind === 'type' ? '/loans/types' : '/loans/articles');
+  const tx = TEXT[kind] || TEXT.type;
   const t = useT();
   const { can } = useAuth();
   const [open, setOpen] = useState(false);
@@ -103,9 +104,9 @@ export default function ArticlePick({ value, onChange, articles, setArticles, re
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setEditing(null); if (mode === 'add') setMode(null); }
   };
 
-  const canAdd = can('loans.new', 'add');
-  const canEdit = can('loans.new', 'edit');
-  const canDel = can('loans.new', 'delete');
+  const canAdd = can(perm, 'add');
+  const canEdit = can(perm, 'edit');
+  const canDel = can(perm, 'delete');
 
   return (
     <div className="ap" ref={box}>

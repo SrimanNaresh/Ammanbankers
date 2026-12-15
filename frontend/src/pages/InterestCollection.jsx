@@ -101,8 +101,8 @@ export default function InterestCollection() {
     setErr(''); setData(null);
     return api(`/collections/interest/loans/${id}`).then((d) => {
       setData(d);
-      // rate: the loan's last collection, else Configuration -> Interest Rates (type + amount), else the loan's own rate
-      const pick = [d.loan.lastRate, d.loan.configRate, d.loan.interestRate].find((x) => Number(x) > 0);
+      // rate: the loan's last collection, else the rate agreed on the loan, else Configuration -> Interest Rates (type + amount)
+      const pick = [d.loan.lastRate, d.loan.interestRate, d.loan.configRate].find((x) => Number(x) > 0);
       const rate = pick ? String(Number(pick)) : '';
       setF({ ...EMPTY(), rate });
     }).catch((e) => setErr(e.message));
@@ -123,6 +123,7 @@ export default function InterestCollection() {
     if (!loan) return setError(t('Choose the loan'));
     if (!(days > 0)) return setError(t('Interest up to date must be after the interest from date'));
     if (!(Number(f.rate) > 0)) return setError(t('Enter the interest rate (% per month)'));
+    if (Number(f.rate) > 30) return setError(t('Interest rate can be at most 30%'));
     if (!(Number(amount) > 0)) return setError(t('Enter the amount received'));
     setBusy(true);
     try {

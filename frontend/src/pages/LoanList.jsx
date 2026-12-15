@@ -17,7 +17,7 @@ const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFract
 const iso = (x) => (x ? new Date(x).toISOString().slice(0, 10) : '');
 
 // Saved loan -> the data the pledge receipt shows
-const toReceipt = (l) => ({
+export const toReceipt = (l) => ({
   loanNo: l.loanNo, loanDate: iso(l.loanDate), dueDate: iso(l.dueDate), redeemMonths: l.redeemMonths, customer: l.customer,
   items: l.items.map((i) => ({ metalType: i.metalType, description: i.description, qty: i.qty, weight: i.weight, photo: i.photo })),
   totalWeight: l.grossWeight, totalStone: l.totalStone, itemCount: l.itemCount, approxValue: l.approxValue, principal: l.principal,

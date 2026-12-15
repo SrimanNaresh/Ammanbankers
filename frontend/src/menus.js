@@ -8,8 +8,8 @@ export const MENU = [
   { label: 'Loans', icon: 'gem', items: [
     { key: 'loans.new', label: 'New Jewel Loan', to: '/loans/new' },
     { key: 'loans.list', label: 'Loan List', to: '/loans' },
-    { key: 'loans.renewal', label: 'Loan Renewal' },
-    { key: 'loans.closure', label: 'Loan Closure' },
+    { key: 'loans.renewal', label: 'Loan Renewal', to: '/loans/renewal' },
+    { key: 'loans.closure', label: 'Loan Closure', to: '/loans/closure' },
   ] },
   { label: 'Collections', icon: 'wallet', items: [
     { key: 'collections.receive', label: 'Receive Payment' },
@@ -17,19 +17,21 @@ export const MENU = [
     { key: 'collections.history', label: 'Payment History' },
   ] },
   { label: 'Billing', icon: 'receipt', items: [
-    { key: 'billing.receipts', label: 'Receipts' },
-    { key: 'billing.daybook', label: 'Day Book' },
+    { key: 'billing.receipts', label: 'Receipts', to: '/billing/receipts' },
+    { key: 'billing.daybook', label: 'Day Book', to: '/billing/daybook' },
   ] },
   { label: 'Reports', icon: 'file', items: [
-    { key: 'reports.outstanding', label: 'Outstanding Report' },
-    { key: 'reports.overdue', label: 'Overdue Report' },
-    { key: 'reports.collection', label: 'Collection Month Wise' },
+    { key: 'reports.outstanding', label: 'Outstanding Report', to: '/reports/outstanding' },
+    { key: 'reports.overdue', label: 'Overdue Report', to: '/reports/overdue' },
+    { key: 'reports.collection', label: 'Collection Month Wise', to: '/reports/collection' },
   ] },
   { label: 'Configuration', icon: 'settings', items: [
     { key: 'config.users', label: 'User Master', to: '/config/users' },
     { key: 'config.access', label: 'Menu Access', to: '/config/menu-access' },
     { key: 'config.company', label: 'Company Master', to: '/config/company' },
     { key: 'config.interest', label: 'Interest Rates', to: '/config/interest' },
+    { key: 'config.loanno', label: 'Loan No Settings', to: '/config/loan-no' },
+    { key: 'config.notify', label: 'Notification', to: '/config/notification' },
   ] },
 ];
 

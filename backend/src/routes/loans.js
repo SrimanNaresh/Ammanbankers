@@ -4,6 +4,8 @@ import { requireAuth, requirePerm, requireAdmin } from '../auth.js';
 import { loadKyc } from '../kyc.js';
 import { saveLoanPhotos, replaceLoanPhotos, findLoanPhoto, loadLoanPhotos, photoBytes, photoDataUrl, removeLoanPhotoFiles, isArticlePhoto, MAX_LOAN_PHOTOS } from '../loanPhotos.js';
 import { loadArticles, addArticle, renameArticle, deleteArticle, typeList, cleanName, ArticleError } from '../articles.js';
+import { MAX_RATE } from './interestRates.js';
+import { ensureLoanNoTables, nextLoanNo } from '../loanNo.js';
 
 const r = Router();
 r.use(requireAuth);
@@ -61,8 +63,11 @@ r.get('/:id(\\d+)/photos/:n(\\d+)', requirePerm(['loans.new', 'loans.list']), as
 r.get('/next-no', requirePerm('loans.new'), async (req, res, next) => {
   try {
     const pool = await getPool();
-    const { recordset } = await pool.request().query('SELECT MAX(TRY_CAST(LoanNo AS BIGINT)) AS n FROM dbo.Loans');
-    res.json({ loanNo: String((recordset[0].n || 0) + 1) });
+    await ensureLoanNoTables(pool);
+    // ?date= the loan date: its financial year picks the series in Configuration -> Loan No Settings
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? req.query.date : null;
+    const n = await nextLoanNo(() => pool.request(), date);
+    res.json({ loanNo: n.loanNo, finYear: n.finYear, configured: n.seq != null });
   } catch (e) { next(e); }
 });
 
@@ -159,7 +164,8 @@ function validate(b, autoNo = false) {
   const principal = num(b.principal);
   if (!(principal > 0) || principal >= 1e12) return { error: 'Enter the loan amount' };
   const interestRate = num(b.interestRate) ?? 0;
-  if (!(interestRate >= 0 && interestRate < 100)) return { error: 'Interest rate looks wrong' };
+  if (!(interestRate >= 0)) return { error: 'Interest rate looks wrong' };
+  if (interestRate > MAX_RATE) return { error: 'Interest rate can be at most 30%' };
   // Total weight: the sum of the articles' weights when every article has one, else the total sent
   const rawItems = (Array.isArray(b.items) ? b.items : []).filter((i) => clean(i.description, 150));
   const itemsWeight = rawItems.length && rawItems.every((i) => num(i.weight) > 0)
@@ -205,7 +211,7 @@ r.get('/', requirePerm('loans.list'), async (req, res, next) => {
     const where = ['1 = 1'];
     if (status === 'open') where.push("l.Status = 'Open'");
     if (status === 'overdue') where.push("l.Status = 'Open' AND l.DueDate < CAST(GETDATE() AS date)");
-    if (status === 'closed') where.push("l.Status = 'Closed'");
+    if (status === 'closed') where.push("l.Status IN ('Closed', 'Renewed')");
     if (q) where.push('(l.LoanNo LIKE @q OR c.CustomerName LIKE @q OR c.CustomerCode LIKE @q OR c.Mobile LIKE @q OR c.City LIKE @q)');
     if (isDate(req.query.from)) where.push('l.LoanDate >= @from');
     if (isDate(req.query.to)) where.push('l.LoanDate <= @to');
@@ -229,7 +235,7 @@ r.get('/', requirePerm('loans.list'), async (req, res, next) => {
           SUM(CASE WHEN Status = 'Open' THEN 1 ELSE 0 END) AS openCount,
           ISNULL(SUM(CASE WHEN Status = 'Open' THEN Principal END), 0) AS outstanding,
           SUM(CASE WHEN Status = 'Open' AND DueDate < CAST(GETDATE() AS date) THEN 1 ELSE 0 END) AS overdue,
-          SUM(CASE WHEN Status = 'Closed' THEN 1 ELSE 0 END) AS closed,
+          SUM(CASE WHEN Status IN ('Closed', 'Renewed') THEN 1 ELSE 0 END) AS closed,
           SUM(CASE WHEN LoanDate = CAST(GETDATE() AS date) THEN 1 ELSE 0 END) AS today
         FROM dbo.Loans`),
     ]);
@@ -238,7 +244,7 @@ r.get('/', requirePerm('loans.list'), async (req, res, next) => {
 });
 
 // GET /api/loans/:id -> one loan with its articles (and their photos) and the pledger's details
-r.get('/:id(\\d+)', requirePerm(['loans.list', 'loans.new']), async (req, res, next) => {
+r.get('/:id(\\d+)', requirePerm(['loans.list', 'loans.new', 'loans.renewal']), async (req, res, next) => {
   try {
     const pool = await getPool();
     const id = Number(req.params.id);
@@ -297,11 +303,14 @@ r.post('/', requirePerm('loans.new', 'add'), async (req, res, next) => {
       if (dupNo.recordset[0]) return res.status(409).json({ error: `Loan number ${x.loanNo} is already used` });
     }
 
+    await ensureLoanNoTables(pool);
     tx = new sql.Transaction(pool);
     await tx.begin();
+    let series = null; // financial year + running number, when the loan date's year has a series
     if (autoNo) {
-      const n = await new sql.Request(tx).query('SELECT ISNULL(MAX(TRY_CAST(LoanNo AS BIGINT)), 0) + 1 AS n FROM dbo.Loans WITH (UPDLOCK, HOLDLOCK)');
-      x.loanNo = String(n.recordset[0].n);
+      const n = await nextLoanNo(() => new sql.Request(tx), x.loanDate, true);
+      x.loanNo = n.loanNo;
+      if (n.seq != null) series = n;
     }
     const { recordset } = await new sql.Request(tx)
       .input('LoanNo', sql.NVarChar(20), x.loanNo).input('CustomerId', sql.Int, x.customerId)
@@ -316,6 +325,8 @@ r.post('/', requirePerm('loans.new', 'add'), async (req, res, next) => {
               VALUES (@LoanNo, @CustomerId, @Principal, @InterestRate, @LoanDate, @DueDate, 'Open', @Remarks,
                 @GrossWeight, @ItemCount, @ApproxValue, @RedeemMonths, @CreatedBy)`);
     const loanId = recordset[0].id;
+    if (series) await new sql.Request(tx).input('id', sql.Int, loanId).input('fy', sql.NVarChar(7), series.finYear).input('seq', sql.Int, series.seq)
+      .query('UPDATE dbo.Loans SET FinYear = @fy, LoanSeq = @seq WHERE LoanId = @id');
     const cols = await itemCols(pool);
     await insertItems(tx, loanId, x.items, cols);
     if (cols.loanStone) await new sql.Request(tx).input('id', sql.Int, loanId).input('s', sql.Decimal(10, 3), x.totalStone)

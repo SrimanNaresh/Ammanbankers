@@ -9,7 +9,7 @@ import PageHeader from '../components/PageHeader.jsx';
 const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const money = (v) => v.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1').replace(/(\.\d{0,2}).*/, '$1').slice(0, 13);
 const rateIn = (v) => v.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1').replace(/(\.\d{0,2}).*/, '$1').slice(0, 5);
-const BLANK = { id: null, metalType: '', minAmount: '', maxAmount: '', rate: '', remarks: '', isActive: true };
+const BLANK = { id: null, metalType: '', minAmount: '', maxAmount: '', rate: '', gramRate: '', remarks: '', isActive: true };
 
 // Configuration -> Interest Rates: % per month by metal type and loan amount range.
 // Interest Collection fills in the rate from here for a loan's first collection.
@@ -37,11 +37,12 @@ export default function InterestRates() {
     e.preventDefault();
     setError('');
     if (!(Number(f.rate) > 0)) return setError(t('Enter the interest rate (% per month)'));
+    if (Number(f.rate) > 30) return setError(t('Interest rate can be at most 30%'));
     if (f.maxAmount !== '' && !(Number(f.maxAmount) > Number(f.minAmount || 0))) return setError(t('Amount up to must be more than amount from'));
     setBusy(true);
     try {
       const body = { metalType: f.metalType || null, minAmount: f.minAmount || 0, maxAmount: f.maxAmount === '' ? null : f.maxAmount,
-        rate: f.rate, remarks: f.remarks, isActive: f.isActive };
+        rate: f.rate, gramRate: f.gramRate === '' ? null : f.gramRate, remarks: f.remarks, isActive: f.isActive };
       const d = await api(editing ? `/interest-rates/${f.id}` : '/interest-rates', { method: editing ? 'PUT' : 'POST', body });
       setRates(d.rates);
       toast(t(editing ? 'Interest rate updated' : 'Interest rate added'));
@@ -51,7 +52,7 @@ export default function InterestRates() {
   const edit = (x) => {
     setError('');
     setF({ id: x.id, metalType: x.metalType || '', minAmount: String(Number(x.minAmount) || ''), maxAmount: x.maxAmount != null ? String(Number(x.maxAmount)) : '',
-      rate: String(Number(x.rate)), remarks: x.remarks || '', isActive: !!x.isActive });
+      rate: String(Number(x.rate)), gramRate: x.gramRate != null ? String(Number(x.gramRate)) : '', remarks: x.remarks || '', isActive: !!x.isActive });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const remove = async (x) => {
@@ -74,7 +75,7 @@ export default function InterestRates() {
             <h3 className="loan-sec"><span className="loan-sec-ic"><Icon name={editing ? 'edit' : 'plus'} size={16} /></span>
               <span>{editing ? t('Edit interest rate') : t('Add interest rate')}</span></h3>
           </div>
-          <div className="form five ir-grid">
+          <div className="form five six ir-grid">
             <label>{t('Type')}
               <select value={f.metalType} onChange={set('metalType')}>
                 <option value="">{t('All types')}</option>
@@ -84,6 +85,8 @@ export default function InterestRates() {
             <label>{t('Loan amount from (₹)')}<input value={f.minAmount} onChange={set('minAmount', money)} inputMode="decimal" placeholder="0" /></label>
             <label>{t('Loan amount up to (₹)')}<input value={f.maxAmount} onChange={set('maxAmount', money)} inputMode="decimal" placeholder={t('No limit')} /></label>
             <label>{t('Interest rate (% per month) *')}<input value={f.rate} onChange={set('rate', rateIn)} inputMode="decimal" placeholder="1.5" required /></label>
+            <label>{t('Rate per gram (₹)')}<input value={f.gramRate} onChange={set('gramRate', money)} inputMode="decimal" placeholder="6500"
+              title={t('Price of 1 gram of this type. The loan form works out each article\'s amount from it.')} /></label>
             <label>{t('Status')}
               <select value={f.isActive ? '1' : '0'} onChange={(e) => setF({ ...f, isActive: e.target.value === '1' })}>
                 <option value="1">{t('Active')}</option><option value="0">{t('Inactive')}</option>
@@ -109,7 +112,7 @@ export default function InterestRates() {
         {loadErr && <p className="error">{t(loadErr)}</p>}
         <div className="table-wrap">
           <table className="grid ic-table">
-            <thead><tr><th>#</th><th>{t('Type')}</th><th>{t('Loan amount')}</th><th className="num">{t('Rate / month')}</th><th className="num">{t('Rate / year')}</th>
+            <thead><tr><th>#</th><th>{t('Type')}</th><th>{t('Loan amount')}</th><th className="num">{t('Rate / month')}</th><th className="num">{t('Rate / year')}</th><th className="num">{t('Rate / gram')}</th>
               <th>{t('Remarks')}</th><th>{t('Status')}</th><th /></tr></thead>
             <tbody>
               {rates?.map((x, i) => (
@@ -119,6 +122,7 @@ export default function InterestRates() {
                   <td>{range(x)}</td>
                   <td className="num"><b>{Number(x.rate)}%</b></td>
                   <td className="num">{Math.round(Number(x.rate) * 12 * 100) / 100}%</td>
+                  <td className="num">{x.gramRate != null ? inr(x.gramRate) : '—'}</td>
                   <td>{x.remarks || '—'}</td>
                   <td><span className={`badge ${x.isActive ? 'ok' : 'off'}`}>{x.isActive ? t('Active') : t('Inactive')}</span></td>
                   <td className="ir-acts">
@@ -127,12 +131,12 @@ export default function InterestRates() {
                   </td>
                 </tr>
               ))}
-              {rates && !rates.length && <tr><td colSpan={8} className="empty-row">{t('No interest rates yet. Add the first one above.')}</td></tr>}
-              {!rates && !loadErr && <tr><td colSpan={8} className="empty-row">{t('Loading…')}</td></tr>}
+              {rates && !rates.length && <tr><td colSpan={9} className="empty-row">{t('No interest rates yet. Add the first one above.')}</td></tr>}
+              {!rates && !loadErr && <tr><td colSpan={9} className="empty-row">{t('Loading…')}</td></tr>}
             </tbody>
           </table>
         </div>
-        <p className="hint ir-note">{t('For a loan, the rate for its type is used first, then the "All types" rate. Interest Collection uses the rate of the last collection on that loan when there is one.')}</p>
+        <p className="hint ir-note">{t('For a loan, the rate for its type is used first, then the "All types" rate. Interest Collection uses the rate of the last collection on that loan when there is one.')} {t('The loan form prices each article at the rate per gram for its type (else the "All types" rate).')}</p>
       </div>
     </>
   );

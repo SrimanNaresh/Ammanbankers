@@ -8,6 +8,7 @@ import { toast } from '../toast.js';
 import Icon from '../components/Icon.jsx';
 import PageHeader from '../components/PageHeader.jsx';
 import ImageView from '../components/ImageView.jsx';
+import { setAvatarPhoto } from '../components/CustomerAvatar.jsx';
 import { readIdPhotos } from '../idocr.js';
 import { useT } from '../i18n.jsx';
 
@@ -50,6 +51,10 @@ export default function CustomerForm() {
   fRef.current = f;
   const docRef = useRef(null);
   const firstRef = useRef(null);
+  const photoRef = useRef(null); // customer photo: choose a file
+  const photoCamRef = useRef(null); // customer photo: take with the camera
+  const photoChanged = useRef(false); // send the photo only when it was added, changed or removed here
+  const [photoView, setPhotoView] = useState(false);
 
   useEffect(() => {
     if (isNew) { setF(EMPTY); setMeta(null); return; }
@@ -146,20 +151,38 @@ export default function CustomerForm() {
     if (next.documents.length) readDocs(next.documents);
   };
 
+  // Customer photo: shrink to a small JPEG (the server takes up to ~400 KB)
+  async function onPhoto(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) return setError(t('Choose a photo (JPG or PNG)'));
+    try {
+      const photo = await resizeImage(file, 360, 'image/jpeg', 0.82);
+      photoChanged.current = true;
+      setF((p) => ({ ...p, photo }));
+      setError('');
+    } catch (x) { setError(t(x.message)); }
+  }
+  const removePhoto = () => { photoChanged.current = true; setF((p) => ({ ...p, photo: '' })); };
+
   async function save(e, allowDuplicate = false, another = false) {
     e?.preventDefault();
     setBusy(true); setError('');
     try {
-      // photo is not sent: it is changed only on the loan form's Customer details card, and the saved one is kept
-      const body = { ...f, photo: undefined, allowDuplicate, dateOfBirth: f.dateOfBirth || null, annualIncome: f.annualIncome === '' ? null : Number(f.annualIncome) };
+      // photo is sent only when it was changed here, so a photo changed meanwhile on the loan form is kept
+      const body = { ...f, photo: photoChanged.current ? (f.photo || null) : undefined, allowDuplicate, dateOfBirth: f.dateOfBirth || null, annualIncome: f.annualIncome === '' ? null : Number(f.annualIncome) };
       if (isNew) {
         const r = await api('/customers', { method: 'POST', body });
         toast(t('Customer {code} registered', { code: r.code }));
         if (r.warning) toast(t(r.warning), 'error');
+        photoChanged.current = false;
         if (another) { setF(EMPTY); setOcr(null); autoFilled.current = {}; setSec('docs'); window.scrollTo(0, 0); setTimeout(() => firstRef.current?.focus(), 0); } else nav('/customers');
       } else {
         const r = await api(`/customers/${id}`, { method: 'PUT', body });
         toast(t('Customer updated'));
+        if (photoChanged.current) setAvatarPhoto(Number(id), f.photo || null);
+        photoChanged.current = false;
         if (r.warning) toast(t(r.warning), 'error');
         nav('/customers');
       }
@@ -280,13 +303,22 @@ export default function CustomerForm() {
                 <datalist id="occ-list">{OCCUPATIONS.map((o) => <option key={o} value={t(o)} />)}</datalist></label>
               <label className="span2">{t('Annual income (₹)')}<input value={f.annualIncome} onChange={set('annualIncome', (v) => digits(v, 11))} inputMode="numeric" placeholder="150000" /></label>
             </div>
-            {!isNew && (
-              // view only: the photo is taken / changed on the loan form's Customer details
-              <div className="photo-col">
-                <div className="photo-box view">{f.photo ? <img src={f.photo} alt={f.customerName} /> : <Icon name="users" size={40} />}</div>
-                <small className="muted-cell photo-note">{t(f.photo ? 'Change the photo on the loan form' : 'Add the photo on the loan form')}</small>
+            {/* customer photo: take with the camera or upload; saved with the customer */}
+            <div className="photo-col">
+              <button type="button" className="photo-box" onClick={() => (f.photo ? setPhotoView(true) : photoRef.current.click())}
+                      aria-label={f.photo ? t('View photo') : t('Add photo')} title={f.photo ? t('View photo') : t('Add photo')}>
+                {f.photo ? <img src={f.photo} alt={f.customerName || t('Customer photo')} /> : <Icon name="users" size={40} />}
+                <span className="photo-badge" aria-hidden="true"><Icon name="camera" size={14} /></span>
+              </button>
+              {f.photo && <button type="button" className="photo-x" onClick={removePhoto} aria-label={t('Remove photo')}><Icon name="x" size={13} /></button>}
+              <div className="row-btns photo-btns">
+                <button type="button" className="btn sm" onClick={() => photoCamRef.current.click()}><Icon name="camera" size={14} /> {t('Take photo')}</button>
+                <button type="button" className="btn sm ghost-2" onClick={() => photoRef.current.click()}><Icon name="upload" size={14} /> {t('Upload')}</button>
               </div>
-            )}
+              {f.photo && <button type="button" className="link-btn photo-rm" onClick={removePhoto}>{t('Remove photo')}</button>}
+              <input ref={photoCamRef} type="file" accept="image/*" capture="user" hidden onChange={onPhoto} />
+              <input ref={photoRef} type="file" accept="image/*" hidden onChange={onPhoto} />
+            </div>
           </div>
         </Section>
 
@@ -337,6 +369,7 @@ export default function CustomerForm() {
           <button className="btn" disabled={busy}>{busy ? t('Saving…') : isNew ? t('Register Customer') : t('Save Changes')}</button>
         </div>
       </form>
+      {photoView && f.photo && <ImageView src={f.photo} title={f.customerName || t('Customer photo')} onClose={() => setPhotoView(false)} />}
       {view !== null && f.documents[view] && <ImageView src={f.documents[view]} title={t('ID proof photo {n}', { n: view + 1 })} onClose={() => setView(null)} />}
     </>
   );
