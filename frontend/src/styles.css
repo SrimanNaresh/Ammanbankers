@@ -1133,3 +1133,65 @@ button.cav { cursor: zoom-in; }
 .ic-table tr.ir-off td { color: #94a3b8; }
 .ic-table tr.ir-on td { background: #eff6ff; }
 .ir-note { margin: 10px 2px 0; }
+
+/* ===== Loan form / Interest Collection on laptop and tablet: keep customer | loan side by side =====
+   Goes by the width of the form area (container queries), not the screen, so it works with the side menu
+   open, collapsed or on top. Below 720 px of form width (phones) the panels stack as before. */
+:has(> .loan-split) { container: loansplit / inline-size; }
+.loan-split > .loan-main { container: loanmain / inline-size; }
+@container loansplit (min-width: 720px) {
+  .loan-split { grid-template-columns: clamp(220px, 24%, 350px) minmax(0, 1fr); gap: 12px; }
+  .company .loan-left { padding: 14px; }
+  .loan-left { position: sticky; top: 62px; max-height: calc(100vh - 140px); display: flex; flex-direction: column; overflow: visible; }
+  .loan-left > .form { flex: 0 0 auto; position: relative; z-index: 5; gap: 8px; }
+  .loan-left > .pd { flex: 0 1 auto; min-height: 120px; overflow-y: auto; scrollbar-width: thin; }
+  .loan-left > .pd .pd-head { position: sticky; top: 0; z-index: 1; }
+  .loan-left h3.sec { margin-bottom: 8px; }
+  .loan-left .pd-sum { display: none; }
+  .loan-left .pd-docs { margin-left: 0; width: 100%; flex-wrap: wrap; }
+  .loan-left .cust-chosen { flex-wrap: wrap; }
+  .loan-left .pd-top { flex-wrap: wrap; }
+  .loan-left .pd-row { grid-template-columns: minmax(80px, 42%) minmax(0, 1fr); }
+}
+/* narrow customer column (tablet): photo above the facts, rows a little tighter */
+@container loansplit (min-width: 720px) and (max-width: 1100px) {
+  .loan-left .pd-top { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .loan-left .pd-groups { padding: 2px 10px 8px; }
+  .loan-left .pd-row { font-size: 12.5px; gap: 6px; }
+}
+
+/* loan panel width decides the article table and the amount row (only above phone size) */
+@media (min-width: 641px) {
+  /* the six loan amount boxes always stay on one row above phone size; narrower boxes get a smaller label and text */
+  .loan-main .form.five.six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .loan-main .form.five:not(.six) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .loan-main .form.five .span-all { grid-column: 1 / -1; }
+  .loan-main .form.five > .ic-remarks { grid-column: span 3; }
+  @container loanmain (max-width: 999.98px) {
+    .loan-main .form.five { gap: 8px 8px; }
+    .loan-main .form.five > label { font-size: 11.5px; line-height: 1.25; }
+    .loan-main .form.five input, .loan-main .form.five select { padding: 6px 7px; font-size: 13px; }
+    .loan-main .form.five input[type=date]::-webkit-calendar-picker-indicator { margin-left: 0; padding: 0; width: 14px; }
+  }
+  /* full article table from 760 px of panel width, compact columns below that */
+  @container loanmain (min-width: 760px) {
+    .tbl .items-head, .tbl .items-row, .tbl .items-total { grid-template-columns: 40px minmax(92px, 130px) minmax(120px, 1fr) 56px minmax(176px, 200px) 50px 76px; }
+    .tbl .items-head .tc { padding: 9px 10px; font-size: 12.5px; }
+    .tbl .items-row .tc { padding-left: 8px; padding-right: 8px; }
+  }
+  @container loanmain (max-width: 759.98px) {
+    .tbl .items-head, .tbl .items-row, .tbl .items-total { grid-template-columns: 28px minmax(70px, 100px) minmax(80px, 1fr) 42px minmax(134px, 164px) 40px 62px; }
+    .tbl .items-head .tc { padding: 8px 5px; font-size: 11.5px; }
+    .tbl .items-row .tc { padding-left: 4px; padding-right: 4px; }
+    .tbl .items-row input { padding-left: 6px; padding-right: 6px; }
+    .tbl .items-row .ap input { padding-right: 24px; }
+    .tbl .items-row .tc:last-child { gap: 3px; }
+    .tbl .items-row .aph-btn { width: 28px; height: 28px; }
+    .tbl .items-row .add-btn, .tbl .items-row .x-btn { width: 26px; height: 26px; }
+    .tbl .row-wt { gap: 3px; }
+    .tbl .row-wt span { font-size: 12px; }
+    .loan-sec-bar .form.loan-no { gap: 10px; }
+    .loan-sec-bar .form.loan-no input { width: 128px; }
+    .loan-sec em { display: none; }
+  }
+}
