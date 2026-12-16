@@ -1522,3 +1522,63 @@ a.qa.live { cursor: pointer; }
 .dash { grid-template-columns: minmax(0, 1fr) 270px; }
 @media (min-width: 901px) and (max-width: 1280px) { .dash { grid-template-columns: minmax(0, 1fr) 250px; } .quick { padding: 12px 14px 14px; } }
 @media (max-width: 900px) { .dash { grid-template-columns: 1fr; } }
+
+/* ===== Loan form articles table: Stone weight and Net weight as columns of each article =====
+   columns: # | Type | Article | Qty | Weight incl. deduction | Stone weight | Net weight | Amount | Photo | + x
+   one total row under it: "Total" across the first four columns, then Gross / Stone / Net weight and the amount */
+.tbl .items-head, .tbl .items-row, .tbl .items-total {
+  grid-template-columns: 32px minmax(74px, 120px) minmax(96px, 1fr) 46px repeat(3, minmax(118px, 150px)) minmax(76px, 104px) 54px 66px; }
+.tbl .items-total .tl { grid-column: 1 / 5; }
+.tbl .items-total .tc:last-child { grid-column: 9 / 11; }
+.tbl .row-wt { gap: 4px; }
+.tbl .row-wt span { font-size: 12px; }
+.tbl .items-row .row-wt input, .tbl .items-total .row-wt input { padding-left: 6px; padding-right: 6px; }
+@container loanmain (max-width: 999.98px) {
+  .tbl .items-head, .tbl .items-row, .tbl .items-total {
+    grid-template-columns: 24px minmax(60px, 96px) minmax(76px, 1fr) 38px repeat(3, minmax(104px, 124px)) minmax(64px, 88px) 44px 58px; }
+  .tbl .items-head .tc { padding: 8px 4px; font-size: 11.5px; }
+  .tbl .items-row .tc, .tbl .items-total .tc { padding-left: 3px; padding-right: 3px; }
+  .tbl .row-wt { gap: 2px; }
+  .tbl .row-wt span { font-size: 11px; }
+  .tbl .items-row .row-wt input, .tbl .items-total .row-wt input { padding-left: 4px; padding-right: 4px; }
+}
+@media (max-width: 640px) {
+  /* phone: weight, stone and net weight each on a line of their own, then the amount */
+  .tbl .items-row { grid-template-areas: "no type type ph x" "no desc desc desc desc" "no qty wt wt wt" "no st st st st" "no net net net net" "no amt amt amt amt"; }
+  .tbl .items-row > :nth-child(6) { grid-area: st; justify-content: flex-start; }
+  .tbl .items-row > :nth-child(7) { grid-area: net; justify-content: flex-start; }
+  .tbl .items-row > :nth-child(8) { grid-area: amt; justify-content: flex-start; }
+  .tbl .items-row > :nth-child(9) { grid-area: ph; }
+  .tbl .items-row > :nth-child(10) { grid-area: x; }
+  .tbl .items-total { grid-template-columns: minmax(0, 1fr); }
+  .tbl .items-total .tl, .tbl .items-total .tc:last-child { grid-column: auto; }
+  .tbl .items-total .tc:last-child { display: none; }
+}
+
+/* header: plain titles centred top to bottom; in the weight columns the title is centred above the g / mg line */
+.tbl .items-head .tc { align-items: center; justify-content: center; text-align: center; }
+/* Articles table: g / mg shown once in the weight column headers, not beside every box (phones keep them by the boxes) */
+@media (min-width: 641px) {
+  /* title at the top of the cell, g / mg on the bottom line; side padding as in the rows so each unit sits over its box */
+  .tbl .items-head .tc.wt-h { flex-direction: column; align-items: stretch; justify-content: space-between; gap: 4px; padding-left: 8px; padding-right: 8px; padding-bottom: 5px; }
+  .tbl .items-head .tc.wt-h > span:first-child { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; }
+  .tbl .wt-units { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 0 -8px; padding: 3px 8px 0; border-top: 1px solid #cbd5e1;
+    font-size: 11.5px; font-weight: 600; color: #64748b; text-align: center; }
+  .tbl .items-row .row-wt > span, .tbl .items-total .row-wt > span { display: none; }
+}
+@media (max-width: 640px) { .tbl .wt-units { display: none; } }
+@container loanmain (max-width: 999.98px) {
+  .tbl .items-head .tc.wt-h { padding-left: 3px; padding-right: 3px; }
+  .tbl .wt-units { gap: 2px; margin: 0 -3px; padding: 3px 3px 0; font-size: 11px; }
+}
+
+/* Pledge receipt: the pledger's photo (passport size) on the right of the Pledger box */
+.rc-pledger { display: flex; align-items: flex-start; gap: 14px; }
+.rc-pledger .rc-grid { flex: 1; min-width: 0; }
+.rc-cust-photo { flex: 0 0 auto; width: 78px; height: 96px; object-fit: cover; border: 1px solid #cbd5e1; border-radius: 4px; }
+
+/* Pledge receipt articles table: Weight / Stone / Net weight each as g | mg columns, like the loan form */
+.rc-table .c { text-align: center; }
+.rc-wt-table th { text-align: center; vertical-align: middle; }
+.rc-wt-table .rc-units th { font-size: 10.5px; font-weight: 600; color: #64748b; padding: 3px 6px; }
+.rc-wt-table td.num { width: 7%; font-variant-numeric: tabular-nums; }

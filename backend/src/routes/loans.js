@@ -117,23 +117,24 @@ r.get('/customers/:id(\\d+)', requirePerm('loans.new'), async (req, res, next) =
 let itemColsCache = null;
 let newColsTried = false;
 async function itemCols(pool) {
-  if (itemColsCache?.weight && itemColsCache?.photo && itemColsCache?.type && itemColsCache?.gross && itemColsCache?.loanGross && itemColsCache?.loanStone) return itemColsCache;
+  if (itemColsCache?.weight && itemColsCache?.photo && itemColsCache?.type && itemColsCache?.gross && itemColsCache?.loanGross && itemColsCache?.loanStone && itemColsCache?.stone) return itemColsCache;
   const read = () => pool.request().query(`SELECT COL_LENGTH('dbo.LoanItems', 'Weight') AS w,
     COL_LENGTH('dbo.LoanItems', 'Photo') AS p, COL_LENGTH('dbo.LoanItems', 'PhotoType') AS pt, COL_LENGTH('dbo.LoanItems', 'MetalType') AS mt,
-    COL_LENGTH('dbo.LoanItems', 'GrossWt') AS gw, COL_LENGTH('dbo.Loans', 'TotalGrossWt') AS tg, COL_LENGTH('dbo.Loans', 'StoneWt') AS sw`);
+    COL_LENGTH('dbo.LoanItems', 'GrossWt') AS gw, COL_LENGTH('dbo.Loans', 'TotalGrossWt') AS tg, COL_LENGTH('dbo.Loans', 'StoneWt') AS sw, COL_LENGTH('dbo.LoanItems', 'StoneWt') AS isw`);
   let { recordset } = await read();
-  if ((recordset[0].mt == null || recordset[0].gw == null || recordset[0].tg == null || recordset[0].sw == null) && !newColsTried) {
+  if ((recordset[0].mt == null || recordset[0].gw == null || recordset[0].tg == null || recordset[0].sw == null || recordset[0].isw == null) && !newColsTried) {
     newColsTried = true;
     try {
       await pool.request().query(`IF COL_LENGTH('dbo.LoanItems', 'MetalType') IS NULL ALTER TABLE dbo.LoanItems ADD MetalType NVARCHAR(30) NULL;
         IF COL_LENGTH('dbo.LoanItems', 'GrossWt') IS NULL ALTER TABLE dbo.LoanItems ADD GrossWt DECIMAL(10,3) NULL;
         IF COL_LENGTH('dbo.Loans', 'TotalGrossWt') IS NULL ALTER TABLE dbo.Loans ADD TotalGrossWt DECIMAL(10,3) NULL;
-        IF COL_LENGTH('dbo.Loans', 'StoneWt') IS NULL ALTER TABLE dbo.Loans ADD StoneWt DECIMAL(10,3) NULL;`);
+        IF COL_LENGTH('dbo.Loans', 'StoneWt') IS NULL ALTER TABLE dbo.Loans ADD StoneWt DECIMAL(10,3) NULL;
+        IF COL_LENGTH('dbo.LoanItems', 'StoneWt') IS NULL ALTER TABLE dbo.LoanItems ADD StoneWt DECIMAL(10,3) NULL;`);
       ({ recordset } = await read());
     } catch (e) { console.error('Could not add LoanItems.MetalType / GrossWt; run database/schema.sql', e.message); }
   }
   itemColsCache = { weight: recordset[0].w != null, photo: recordset[0].p != null && recordset[0].pt != null, type: recordset[0].mt != null,
-    gross: recordset[0].gw != null, loanGross: recordset[0].tg != null, loanStone: recordset[0].sw != null };
+    gross: recordset[0].gw != null, loanGross: recordset[0].tg != null, loanStone: recordset[0].sw != null, stone: recordset[0].isw != null };
   return itemColsCache;
 }
 
@@ -147,6 +148,7 @@ async function insertItems(tx, loanId, items, cols) {
     if (cols.weight) { rq.input('Weight', sql.Decimal(10, 3), it.weight); names.push('Weight'); }
     if (cols.type) { rq.input('MetalType', sql.NVarChar(30), it.metalType); names.push('MetalType'); }
     if (cols.gross) { rq.input('GrossWt', sql.Decimal(10, 3), it.grossWeight); names.push('GrossWt'); }
+    if (cols.stone) { rq.input('StoneWt', sql.Decimal(10, 3), it.stoneWeight); names.push('StoneWt'); }
     if (cols.photo) {
       rq.input('Photo', sql.VarBinary(sql.MAX), ph ? ph.buf : null).input('PhotoType', sql.VarChar(10), ph ? ph.type : null);
       names.push('Photo', 'PhotoType');
@@ -172,14 +174,18 @@ function validate(b, autoNo = false) {
     ? Math.round(rawItems.reduce((s, i) => s + num(i.weight), 0) * 1000) / 1000 : null;
   const grossWeight = itemsWeight ?? num(b.grossWeight);
   if (!(grossWeight > 0) || grossWeight >= 1e6) return { error: 'Enter the weight of the articles' };
-  // grossWeight = total of the articles' "Weight incl. deduction"; totalStone (optional) is entered;
-  // net weight = grossWeight - totalStone (worked out when shown)
-  const totalStone = num(b.totalStone) > 0 ? Math.round(num(b.totalStone) * 1000) / 1000 : null;
-  if (totalStone !== null && totalStone >= grossWeight - 1e-9) return { error: 'Stone weight must be less than the gross weight' };
   const items = (Array.isArray(b.items) ? b.items : [])
-    .map((i) => ({ description: clean(i.description, 150), metalType: clean(i.metalType, 30), qty: Math.trunc(num(i.qty) ?? 1), weight: num(i.weight), grossWeight: num(i.grossWeight), photo: i.photo || null }))
+    .map((i) => ({ description: clean(i.description, 150), metalType: clean(i.metalType, 30), qty: Math.trunc(num(i.qty) ?? 1), weight: num(i.weight), grossWeight: num(i.grossWeight),
+      stoneWeight: num(i.stoneWeight) > 0 ? Math.round(num(i.stoneWeight) * 1000) / 1000 : null, photo: i.photo || null }))
     .filter((i) => i.description);
   if (!items.length) return { error: 'Add at least one pledged article' };
+  // Stone weight is entered per article; it must be less than that article's "Weight incl. deduction"
+  if (items.some((i) => i.stoneWeight !== null && !(i.weight > 0 && i.stoneWeight < i.weight - 1e-9))) return { error: 'Stone weight must be less than the gross weight' };
+  // grossWeight = total of the articles' "Weight incl. deduction"; totalStone = total of the articles' stone weights
+  // (older clients send only totalStone); net weight = grossWeight - totalStone (worked out when shown)
+  const itemsStone = Math.round(items.reduce((s, i) => s + (i.stoneWeight || 0), 0) * 1000) / 1000;
+  const totalStone = itemsStone > 0 ? itemsStone : num(b.totalStone) > 0 ? Math.round(num(b.totalStone) * 1000) / 1000 : null;
+  if (totalStone !== null && totalStone >= grossWeight - 1e-9) return { error: 'Stone weight must be less than the gross weight' };
   if (items.some((i) => i.weight !== null && !(i.weight >= 0 && i.weight < 1e6))) return { error: 'Article weight looks wrong' };
   if (items.some((i) => i.grossWeight !== null && !(i.grossWeight >= 0 && i.grossWeight < 1e6))) return { error: 'Article weight looks wrong' };
   if (items.some((i) => i.grossWeight > 0 && i.weight > 0 && i.weight > i.grossWeight)) return { error: 'Net weight cannot be more than the gross weight' };
@@ -265,7 +271,7 @@ r.get('/:id(\\d+)', requirePerm(['loans.list', 'loans.new', 'loans.renewal']), a
     const l = recordset[0];
     if (!l) return res.status(404).json({ error: 'Loan not found' });
     const items = (await pool.request().input('id', sql.Int, id).query(`
-      SELECT SortOrder AS n, Description AS description, Qty AS qty${cols.weight ? ', Weight AS weight' : ''}${cols.type ? ', MetalType AS metalType' : ''}${cols.gross ? ', GrossWt AS grossWeight' : ''}
+      SELECT SortOrder AS n, Description AS description, Qty AS qty${cols.weight ? ', Weight AS weight' : ''}${cols.type ? ', MetalType AS metalType' : ''}${cols.gross ? ', GrossWt AS grossWeight' : ''}${cols.stone ? ', StoneWt AS stoneWeight' : ''}
              ${cols.photo ? ', Photo AS photoBytes, PhotoType AS photoType' : ''}
       FROM dbo.LoanItems WHERE LoanId = @id ORDER BY SortOrder`)).recordset;
     const files = await loadLoanPhotos(id).catch(() => ({})); // older loans: photos kept as files

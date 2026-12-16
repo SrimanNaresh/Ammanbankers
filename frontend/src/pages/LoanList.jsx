@@ -19,7 +19,7 @@ const iso = (x) => (x ? new Date(x).toISOString().slice(0, 10) : '');
 // Saved loan -> the data the pledge receipt shows
 export const toReceipt = (l) => ({
   loanNo: l.loanNo, loanDate: iso(l.loanDate), dueDate: iso(l.dueDate), redeemMonths: l.redeemMonths, customer: l.customer,
-  items: l.items.map((i) => ({ metalType: i.metalType, description: i.description, qty: i.qty, weight: i.weight, photo: i.photo })),
+  items: l.items.map((i) => ({ metalType: i.metalType, description: i.description, qty: i.qty, weight: i.weight, stoneWeight: i.stoneWeight, photo: i.photo })),
   totalWeight: l.grossWeight, totalStone: l.totalStone, itemCount: l.itemCount, approxValue: l.approxValue, principal: l.principal,
   words: Number(l.principal) > 0 ? inWords(l.principal) : '', remarks: l.remarks, draft: false,
 });

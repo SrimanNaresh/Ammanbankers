@@ -128,6 +128,8 @@ IF COL_LENGTH('dbo.LoanItems', 'PhotoType') IS NULL ALTER TABLE dbo.LoanItems AD
 IF COL_LENGTH('dbo.LoanItems', 'MetalType') IS NULL ALTER TABLE dbo.LoanItems ADD MetalType NVARCHAR(30) NULL;
 -- Gross weight of each pledged article (before deduction); Weight above is the net weight
 IF COL_LENGTH('dbo.LoanItems', 'GrossWt') IS NULL ALTER TABLE dbo.LoanItems ADD GrossWt DECIMAL(10,3) NULL;
+-- Stone weight of each pledged article; its net weight = Weight - StoneWt (Loans.StoneWt is the total of these)
+IF COL_LENGTH('dbo.LoanItems', 'StoneWt') IS NULL ALTER TABLE dbo.LoanItems ADD StoneWt DECIMAL(10,3) NULL;
 
 
 -- Interest Collection: each collection is a Payments row with Kind = 'Interest' and the period it covers

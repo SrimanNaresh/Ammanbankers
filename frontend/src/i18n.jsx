@@ -597,6 +597,7 @@ const TA = {
   'Net weight': 'நிகர எடை',
   'Gross': 'மொத்தம்',
   'Net': 'நிகரம்',
+  'Stone': 'கல்',
   'Total gross weight': 'மொத்த எடை (கூட்டு)',
   'Total net weight': 'நிகர எடை (கூட்டு)',
   'Gross weight grams': 'மொத்த எடை கிராம்',

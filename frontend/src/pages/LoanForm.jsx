@@ -34,8 +34,7 @@ const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFract
 
 const EMPTY = () => ({
   loanNo: '', loanDate: today(), principal: '', redeemMonths: '1', dueDate: addMonths(today(), 1),
-  sgrams: '', smg: '', // stone weight of all the articles, entered under the table
-  itemCount: '', approxValue: '', interestRate: '', remarks: '', items: [{ metalType: 'Gold', description: '', qty: '1', grams: '', mg: '', photo: null }],
+  itemCount: '', approxValue: '', interestRate: '', remarks: '', items: [{ metalType: 'Gold', description: '', qty: '1', grams: '', mg: '', sgrams: '', smg: '', photo: null }],
 });
 
 function CustomerPick({ value, onPick }) {
@@ -102,17 +101,30 @@ function CustomerPick({ value, onPick }) {
 const fromLoan = (l) => {
   const ymd = (d) => (d ? String(d).slice(0, 10) : '');
   const parts = (w) => (w > 0 ? { grams: String(Math.floor(w)), mg: String(Math.round((w % 1) * 1000)) } : { grams: '', mg: '' });
-  const sw = Number(l.totalStone) > 0 ? Number(l.totalStone) : 0;
   // Article weights not stored (older database): a single article gets the loan's total weight
   const single = l.items.length === 1 && l.items[0].weight == null ? Number(l.grossWeight) : null;
+  const wts = l.items.map((i) => single ?? (Number(i.weight) || 0));
+  // Stone weight per article; older loans have only the loan's total stone weight: it goes to the heaviest
+  // article when it is lighter than that article, else it is shared out by weight
+  let stones = l.items.map((i) => Number(i.stoneWeight) || 0);
+  const sw = Number(l.totalStone) > 0 ? Number(l.totalStone) : 0;
+  if (sw > 0 && !stones.some((x) => x > 0) && wts.length) {
+    const top = wts.indexOf(Math.max(...wts));
+    const sum = wts.reduce((a, b) => a + b, 0);
+    if (sw < wts[top]) stones = wts.map((_, j) => (j === top ? sw : 0));
+    else if (sum > 0) {
+      stones = wts.map((w) => Math.round(sw * w / sum * 1000) / 1000);
+      stones[top] = Math.round((stones[top] + sw - stones.reduce((a, b) => a + b, 0)) * 1000) / 1000;
+    }
+  }
+  const sparts = (w) => (w > 0 ? { sgrams: String(Math.floor(w)), smg: String(Math.round((w % 1) * 1000)) } : { sgrams: '', smg: '' });
   return {
     loanNo: l.loanNo, loanDate: ymd(l.loanDate), principal: String(Number(l.principal)),
     redeemMonths: l.redeemMonths ? String(l.redeemMonths) : '', dueDate: ymd(l.dueDate),
     itemCount: l.itemCount ? String(l.itemCount) : '', approxValue: l.approxValue != null ? String(Number(l.approxValue)) : '',
     remarks: l.remarks || '', interestRate: Number(l.interestRate) > 0 ? String(Number(l.interestRate)) : '',
-    sgrams: sw ? String(Math.floor(sw)) : '', smg: sw ? String(Math.round((sw % 1) * 1000)) : '',
-    items: l.items.length ? l.items.map((i) => ({ metalType: i.metalType || '', description: i.description, qty: String(i.qty || 1), ...parts(single ?? Number(i.weight)), photo: i.photo || null }))
-      : [{ metalType: 'Gold', description: '', qty: '1', grams: '', mg: '', photo: null }],
+    items: l.items.length ? l.items.map((i, j) => ({ metalType: i.metalType || '', description: i.description, qty: String(i.qty || 1), ...parts(wts[j]), ...sparts(stones[j]), photo: i.photo || null }))
+      : [{ metalType: 'Gold', description: '', qty: '1', grams: '', mg: '', sgrams: '', smg: '', photo: null }],
   };
 };
 
@@ -187,26 +199,27 @@ export default function LoanForm() {
   const lineCount = f.items.filter((i) => i.description.trim()).length;
   const itemCount = countTouched ? f.itemCount : (lineCount ? String(lineCount) : '');
   const itemWeight = (i) => (Number(i.grams) || 0) + (Number(i.mg) || 0) / 1000;
+  // per article: Stone weight (entered) and Net weight = Weight incl. deduction - Stone weight
+  const itemStone = (i) => Math.round(((Number(i.sgrams) || 0) + (Number(i.smg) || 0) / 1000) * 1000) / 1000;
+  const itemStoneOver = (i) => itemStone(i) > 0 && itemStone(i) >= itemWeight(i) - 1e-9;
+  const itemNet = (i) => Math.max(0, Math.round((itemWeight(i) - itemStone(i)) * 1000) / 1000);
   const weight = Math.round(f.items.reduce((s, i) => s + itemWeight(i), 0) * 1000) / 1000;
   // Amount of an article = rate per gram of its type (Configuration -> Interest Rates; else the "All types" rate) x its weight
   const gramRate = (type) => {
     const k = Object.keys(gram.rates).find((x) => x.toLowerCase() === String(type || '').trim().toLowerCase());
     return k ? gram.rates[k] : gram.all;
   };
-  const itemAmount = (i) => { const r = gramRate(i.metalType); return r > 0 ? Math.round(r * itemWeight(i) * 100) / 100 : null; };
+  // Amount of an article = rate per gram x its net weight (weight incl. deduction - stone weight)
+  const itemAmount = (i) => { const r = gramRate(i.metalType); return r > 0 ? Math.round(r * (itemStoneOver(i) ? 0 : itemNet(i)) * 100) / 100 : null; };
   const totalAmount = Math.round(f.items.reduce((s, i) => s + (itemAmount(i) || 0), 0) * 100) / 100;
   const amtText = (n) => Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  // weight = net weight: the sum of the articles' "Weight incl. deduction". Gross weight is entered for the whole loan.
-  // Gross weight = total of "Weight incl. deduction"; Net weight = Gross weight - Stone weight (entered)
+  // Totals row: Gross weight = total of "Weight incl. deduction", Stone weight = total of the articles' stone weights,
+  // Net weight = Gross - Stone; Net amount = total of the articles' amounts (each on its net weight)
   const grossTotal = weight;
-  const stoneTotal = Math.round(((Number(f.sgrams) || 0) + (Number(f.smg) || 0) / 1000) * 1000) / 1000;
-  const stoneOver = stoneTotal > 0 && stoneTotal >= grossTotal - 1e-9;
+  const stoneTotal = Math.round(f.items.reduce((s, i) => s + itemStone(i), 0) * 1000) / 1000;
+  const stoneOver = f.items.some(itemStoneOver);
   const netWeight = Math.max(0, Math.round((grossTotal - stoneTotal) * 1000) / 1000);
-  // Stone amount = stone weight at the articles' average rate per gram (= the type's rate when all articles are one type);
-  // Net amount = Gross amount - Stone amount
-  const stoneAmount = totalAmount > 0 && grossTotal > 0 && stoneTotal > 0 && !stoneOver
-    ? Math.round(totalAmount * stoneTotal / grossTotal * 100) / 100 : 0;
-  const netAmount = Math.max(0, Math.round((totalAmount - stoneAmount) * 100) / 100);
+  const netAmount = totalAmount;
   // Approx. value of articles follows the Net amount until it is typed in by hand
   const approxValue = approxTouched || !(netAmount > 0) ? f.approxValue : String(Math.round(netAmount));
   // A worked-out weight shown like the boxes you type in: [ 5 ] g [ 010 ] mg, read only
@@ -226,8 +239,8 @@ export default function LoanForm() {
   const setItem = (i, k, v) => setF({ ...f, items: f.items.map((x, j) => (j === i ? { ...x, [k]: v } : x)) });
   // a new line takes the type of the line above (most loans are all gold or all silver)
   // + on a row: a new empty row right below it, with the same type
-  const insertItem = (i) => setF({ ...f, items: [...f.items.slice(0, i + 1), { metalType: f.items[i]?.metalType || types[0] || '', description: '', qty: '1', grams: '', mg: '', photo: null }, ...f.items.slice(i + 1)] });
-  const delItem = (i) => setF({ ...f, items: f.items.length > 1 ? f.items.filter((_, j) => j !== i) : [{ metalType: f.items[0]?.metalType || types[0] || '', description: '', qty: '1', grams: '', mg: '', photo: null }] });
+  const insertItem = (i) => setF({ ...f, items: [...f.items.slice(0, i + 1), { metalType: f.items[i]?.metalType || types[0] || '', description: '', qty: '1', grams: '', mg: '', sgrams: '', smg: '', photo: null }, ...f.items.slice(i + 1)] });
+  const delItem = (i) => setF({ ...f, items: f.items.length > 1 ? f.items.filter((_, j) => j !== i) : [{ metalType: f.items[0]?.metalType || types[0] || '', description: '', qty: '1', grams: '', mg: '', sgrams: '', smg: '', photo: null }] });
   const setPeriod = (m) => setF({ ...f, redeemMonths: m, dueDate: m ? addMonths(f.loanDate, m) : f.dueDate });
   const setLoanDate = (e) => setF({ ...f, loanDate: e.target.value, dueDate: f.redeemMonths ? addMonths(e.target.value, f.redeemMonths) : f.dueDate });
 
@@ -263,7 +276,7 @@ export default function LoanForm() {
         interestRate: Number(f.interestRate) || 0, grossWeight: Math.round(weight * 1000) / 1000,
         itemCount: Number(itemCount), approxValue: approxValue === '' ? null : Number(approxValue),
         redeemMonths: f.redeemMonths ? Number(f.redeemMonths) : null, dueDate: f.dueDate || null, remarks: f.remarks,
-        items: f.items.map((i) => ({ metalType: i.metalType, description: i.description, qty: Number(i.qty) || 1, weight: Math.round(itemWeight(i) * 1000) / 1000, photo: i.photo || null })),
+        items: f.items.map((i) => ({ metalType: i.metalType, description: i.description, qty: Number(i.qty) || 1, weight: Math.round(itemWeight(i) * 1000) / 1000, stoneWeight: itemStone(i) > 0 ? itemStone(i) : null, photo: i.photo || null })),
         totalStone: stoneTotal > 0 ? stoneTotal : null,
       } });
       toast(t(editId ? 'Loan {no} updated' : 'Loan {no} created', { no: r.loanNo }));
@@ -282,7 +295,7 @@ export default function LoanForm() {
   const receiptData = (draft) => ({
     loanNo: f.loanNo, loanDate: f.loanDate, dueDate: f.dueDate, redeemMonths: f.redeemMonths,
     customer: custInfo && cust && custInfo.id === cust.id ? custInfo : cust,
-    items: f.items.map((i) => ({ metalType: i.metalType, description: i.description, qty: i.qty, weight: itemWeight(i), photo: i.photo })),
+    items: f.items.map((i) => ({ metalType: i.metalType, description: i.description, qty: i.qty, weight: itemWeight(i), stoneWeight: itemStone(i), photo: i.photo })),
     totalStone: stoneTotal,
     totalWeight: weight, itemCount, approxValue, principal: f.principal,
     words: Number(f.principal) > 0 ? inWords(f.principal) : '', remarks: f.remarks, draft,
@@ -292,7 +305,7 @@ export default function LoanForm() {
   // Arrow keys in the article rows: Left/Right move between boxes (inside a box only once the cursor
   // is at its start/end), Up/Down move to the same box in the row above/below
   // (in the Type and Article boxes Up/Down open and move through their list instead).
-  const NAV = '.ap input, input[aria-label="Qty"], .row-wt input, .aph-btn, .add-btn, .x-btn';
+  const NAV = '.ap input, input[aria-label="Qty"], .row-wt:not(.ro) input, .aph-btn, .add-btn, .x-btn';
   const onGridKey = (e) => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const k = e.key;
@@ -402,7 +415,13 @@ export default function LoanForm() {
             <div className="items-head" role="row">
               <span className="tc c" role="columnheader">#</span><span className="tc" role="columnheader">{t('Type')}</span>
               <span className="tc" role="columnheader">{t('Article description')}</span><span className="tc c" role="columnheader">{t('Qty')}</span>
-              <span className="tc" role="columnheader">{t('Weight incl. deduction *')}</span><span className="tc r" role="columnheader">{t('Amount (₹)')}</span><span className="tc c" role="columnheader">{t('Photo')}</span>
+              {[t('Weight incl. deduction *'), t('Stone weight'), t('Net weight')].map((h) => (
+                <span key={h} className="tc wt-h" role="columnheader">
+                  <span>{h}</span>
+                  {/* g and mg once, at the top of the column, over the two boxes of each row */}
+                  <span className="wt-units" aria-hidden="true"><span>{t('g')}</span><span>{t('mg')}</span></span>
+                </span>
+              ))}<span className="tc r" role="columnheader">{t('Amount (₹)')}</span><span className="tc c" role="columnheader">{t('Photo')}</span>
               <span className="tc" role="columnheader"><span className="sr-only">{t('Remove')}</span></span>
             </div>
             {f.items.map((it, i) => (
@@ -428,6 +447,15 @@ export default function LoanForm() {
                     <span>{t('mg')}</span>
                   </div>
                 </div>
+                <div className="tc" role="cell" data-label={t('Stone')}>
+                  <div className={`wt row-wt stone-wt${itemStoneOver(it) ? ' bad' : ''}`}>
+                    <input value={it.sgrams} onChange={(e) => setItem(i, 'sgrams', digits(e.target.value, 5))} inputMode="numeric" placeholder="0" aria-label={t('Stone weight grams')} />
+                    <span>{t('g')}</span>
+                    <input value={it.smg} onChange={(e) => setItem(i, 'smg', digits(e.target.value, 3))} inputMode="numeric" placeholder="000" aria-label={t('Stone weight milligrams')} />
+                    <span>{t('mg')}</span>
+                  </div>
+                </div>
+                <div className="tc" role="cell" data-label={t('Net')}>{wtBoxes(itemStoneOver(it) ? 0 : itemNet(it), t('Net weight'))}</div>
                 <div className="tc r amt-cell" role="cell" data-label={t('Amount')}>
                   {(() => {
                     const a = itemAmount(it); const r = gramRate(it.metalType);
@@ -445,31 +473,12 @@ export default function LoanForm() {
                 </div>
               </div>
             ))}
-            {/* Rows under the Weight incl. deduction column: Gross (auto total), Stone (entered), Net = Gross - Stone */}
+            {/* One total row: Gross (total of Weight incl. deduction), Stone and Net weight under their columns, then the amount */}
             <div className="items-total net" role="row">
-              <div className="tc tl" role="cell">{t('Gross weight')}</div>
-              <div className="tc" role="cell">{wtBoxes(grossTotal, t('Gross weight'))}</div>
-              <div className="tc r amt-cell" role="cell"><span className="amt gross" aria-label={t('Gross amount')}>{totalAmount > 0 ? amtText(totalAmount) : '—'}</span></div>
-              <div className="tc" role="cell" />
-            </div>
-            <div className="items-total" role="row">
-              <div className="tc tl" role="cell">{t('Stone weight')}</div>
-              <div className="tc" role="cell">
-                <div className={`wt row-wt stone-wt${stoneOver ? ' bad' : ''}`}>
-                  <input value={f.sgrams} onChange={set('sgrams', (v) => digits(v, 5))} inputMode="numeric" placeholder="0" aria-label={t('Stone weight grams')} />
-                  <span>{t('g')}</span>
-                  <input value={f.smg} onChange={set('smg', (v) => digits(v, 3))} inputMode="numeric" placeholder="000" aria-label={t('Stone weight milligrams')} />
-                  <span>{t('mg')}</span>
-                </div>
-              </div>
-              <div className="tc r amt-cell" role="cell">
-                {stoneAmount > 0 && <span className="amt stone" aria-label={t('Stone amount')}>− {amtText(stoneAmount)}</span>}
-              </div>
-              <div className="tc" role="cell" />
-            </div>
-            <div className="items-total net" role="row">
-              <div className="tc tl" role="cell">{t('Net weight')}</div>
-              <div className="tc" role="cell">{wtBoxes(netWeight, t('Net weight'))}</div>
+              <div className="tc tl" role="cell">{t('Total')}</div>
+              <div className="tc" role="cell" data-label={t('Gross')}>{wtBoxes(grossTotal, t('Gross weight'))}</div>
+              <div className="tc" role="cell" data-label={t('Stone')}>{wtBoxes(stoneTotal, t('Stone weight'))}</div>
+              <div className="tc" role="cell" data-label={t('Net')}>{wtBoxes(netWeight, t('Net weight'))}</div>
               <div className="tc r amt-cell" role="cell">
                 {totalAmount > 0 && <span className="amt tot" aria-label={t('Net amount')}>{amtText(netAmount)}</span>}
               </div>
