@@ -840,7 +840,13 @@ button.pd-photo.busy { opacity: .55; }
 .rc-photos figure { break-inside: avoid; page-break-inside: avoid; }
 .rc-photos .rc-doc { grid-column: span 2; }
 .rc-photos .rc-doc img { aspect-ratio: 3 / 2; object-fit: contain; background: #f8fafc; }
-@media print { .rc-att { break-inside: avoid; page-break-inside: avoid; } }
+/* the attachments box may start on page 1 and go on to page 2 (it used to jump whole to page 2, leaving page 1 half
+   empty); a heading stays with the photos under it, and each photo stays whole */
+@media print {
+  .rc-att h4, .rc-att h5 { break-after: avoid; page-break-after: avoid; }
+  .rc-att-group { break-inside: auto; }
+  .rc-note, .rc-sign { break-inside: avoid; page-break-inside: avoid; }
+}
 
 /* Receipt letterhead: Form F + licence no on the right, pledge line under the header */
 .rc-co { flex: 1; min-width: 0; }
