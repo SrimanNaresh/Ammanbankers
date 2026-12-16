@@ -844,7 +844,12 @@ button.pd-photo.busy { opacity: .55; }
    empty); a heading stays with the photos under it, and each photo stays whole */
 @media print {
   .rc-att h4, .rc-att h5 { break-after: avoid; page-break-after: avoid; }
+  /* .rc-box keeps each box whole; the attachments box may split, so it starts on page 1 instead of jumping to page 2 */
+  .rc-box.rc-att { break-inside: auto; page-break-inside: auto; }
   .rc-att-group { break-inside: auto; }
+  /* smaller attachment photos on paper, so the receipt with its photos usually fits one A4 page */
+  .rc-att .rc-photos { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+  .rc-att .rc-photos .rc-doc img { aspect-ratio: 4 / 3; }
   .rc-note, .rc-sign { break-inside: avoid; page-break-inside: avoid; }
 }
 
