@@ -23,8 +23,8 @@ export default function LoanReceipt({ data, company, wt }) {
   const coContact = [co.phone && `${t('Ph')}: ${co.phone}`, co.mobile && `${t('Mobile')}: ${co.mobile}`, co.email].filter(Boolean).join(' · ');
   const items = data.items.filter((i) => i.description.trim());
   const photos = items.filter((i) => i.photo);
-  const docs = (c.documents || []).filter(Boolean);
-  const hasAtt = docs.length > 0 || photos.length > 0; // the pledger's own photo is printed in the Pledger box, not with the attachments
+  // Attachments: the article photos only. The pledger's ID proof is not printed; the pledger's own photo is in the Pledger box.
+  const hasAtt = photos.length > 0;
 
   return (
     <div className="receipt">
@@ -117,17 +117,6 @@ export default function LoanReceipt({ data, company, wt }) {
       {hasAtt && (
         <section className="rc-box rc-att">
           <h4>{t('Attachments')}</h4>
-          {docs.length > 0 && (
-            <div className="rc-att-group">
-              <h5>{t('Pledger')}</h5>
-              <div className="rc-photos">
-                {docs.map((d, i) => (
-                  <figure key={i} className="rc-doc"><img src={d} alt="" />
-                    <figcaption>{docs.length > 1 ? t('ID proof photo {n}', { n: i + 1 }) : t('ID proof')}</figcaption></figure>
-                ))}
-              </div>
-            </div>
-          )}
           {photos.length > 0 && (
             <div className="rc-att-group">
               <h5>{t('Article photos')}</h5>
