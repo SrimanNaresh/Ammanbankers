@@ -28,6 +28,7 @@ export default function LoanReceipt({ data, company, wt }) {
 
   return (
     <div className="receipt">
+      <div className="rc-watermark" aria-hidden="true"><span>{co.companyName || 'Amman Bankers'}</span></div>
       <header className="rc-head">
         {co.logo && <img className="rc-logo" src={co.logo} alt="" />}
         <div className="rc-co">

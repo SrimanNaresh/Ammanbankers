@@ -1348,6 +1348,7 @@ button.cav { cursor: zoom-in; }
 }
 
 /* ===== Loans -> Loan Renewal: settlement (what is collected or given at the counter) ===== */
+.rn-extra { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .rn-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .rn-sum > div { display: grid; gap: 2px; align-content: start; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; }
 .rn-sum span { font-size: 12px; color: #64748b; font-weight: 600; }
@@ -1593,3 +1594,14 @@ a.qa.live { cursor: pointer; }
 .rc-wt-table th { text-align: center; vertical-align: middle; }
 .rc-wt-table .rc-units th { font-size: 10.5px; font-weight: 600; color: #64748b; padding: 3px 6px; }
 .rc-wt-table td.num { width: 7%; font-variant-numeric: tabular-nums; }
+
+/* Pledge receipt: the shop name, faint, behind the text in the middle of the page */
+.receipt { isolation: isolate; }
+.rc-watermark { position: absolute; z-index: -1; top: 0; left: 0; right: 0; height: 1123px; max-height: 100%; display: flex; align-items: center; justify-content: center;
+  overflow: hidden; pointer-events: none; user-select: none; }
+.rc-watermark span { max-width: 480px; transform: rotate(-30deg); text-align: center; font-size: 60px; line-height: 1.3; font-weight: 700; color: rgba(30, 58, 112, .09); }
+/* see-through versions of the table's grey shades, so the name is not cut off behind them */
+.receipt .rc-table th { background: rgba(162, 188, 215, .15); }
+.receipt .rc-table tfoot td { background: rgba(155, 184, 212, .07); }
+/* on paper "fixed" centres it on the sheet and repeats it on every page */
+@media print { .rc-watermark { position: fixed; inset: 0; height: auto; max-height: none; } }

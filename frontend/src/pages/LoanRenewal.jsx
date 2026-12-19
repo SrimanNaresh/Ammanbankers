@@ -34,7 +34,7 @@ const MODES = ['Cash', 'UPI', 'Card', 'Bank transfer', 'Cheque'];
 const MAX_RATE = 30;
 
 const EMPTY = () => ({
-  renewDate: today(), rate: '', paid: '', paidTouched: false,
+  renewDate: today(), rate: '', paid: '', paidTouched: false, loanPaid: '',
   principal: '', newRate: '', redeemMonths: '1', dueDate: addMonths(today(), 1), remarks: '', mode: 'Cash',
 });
 
@@ -94,6 +94,19 @@ export default function LoanRenewal() {
   const diff = Math.round((newP - oldP) * 100) / 100; // + top-up given, - part of the principal paid back
   // money across the counter: interest + principal paid back - top-up given
   const net = Math.round(((Number(paid) || 0) - diff) * 100) / 100;
+  // Loan paid and New loan amount are the same choice seen from two sides: typing one works out the other
+  const loanPaidBad = !!loan && Number(f.loanPaid) >= oldP && Number(f.loanPaid) > 0;
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const withLoanPaid = (v) => ({ loanPaid: v, principal: String(Math.max(0, r2(oldP - (Number(v) || 0)))) });
+  const setPrincipal = (e) => {
+    const v = money(e.target.value);
+    const back = r2(oldP - (Number(v) || 0));
+    setF({ ...f, principal: v, loanPaid: v && Number(v) > 0 && back > 0 ? String(back) : '' });
+  };
+  // more typed as interest than is due: offer to take the rest off the loan
+  const extra = loan ? r2((Number(paid) || 0) - interest) : 0;
+  const extraPay = r2((Number(f.loanPaid) || 0) + extra);
+  const moveExtra = () => setF({ ...f, paid: String(interest), paidTouched: true, ...withLoanPaid(String(extraPay)) });
   const rateBad = Number(f.rate) > MAX_RATE || Number(f.newRate) > MAX_RATE;
   const setPeriod = (m) => setF({ ...f, redeemMonths: m, dueDate: m ? addMonths(f.renewDate, m) : f.dueDate });
   const setRenewDate = (e) => { const v = e.target.value; setF({ ...f, renewDate: v, dueDate: f.redeemMonths ? addMonths(v, f.redeemMonths) : f.dueDate }); };
@@ -107,6 +120,7 @@ export default function LoanRenewal() {
     if (f.renewDate < loan.loanDate) return fail(t('Renewal date cannot be before the loan date'));
     if (days > 0 && !(Number(f.rate) > 0)) return fail(t('Enter the interest rate (% per month)'));
     if (rateBad) return fail(t('Interest rate can be at most 30%'));
+    if (loanPaidBad) return fail(t('Loan paid must be less than the loan amount. To pay it in full, use Loan Closure.'));
     if (!(newP > 0)) return fail(t('Enter the new loan amount'));
     if (f.dueDate && f.dueDate < f.renewDate) return fail(t('Redemption date must be on or after the renewal date'));
     if (!window.confirm(t('Renew loan {old}? It will be closed as Renewed and a new loan {no} opened for {a}.', { old: loan.loanNo, no: newNo?.loanNo || '…', a: inr(newP) }))) { printAfter.current = false; return; }
@@ -185,7 +199,7 @@ export default function LoanRenewal() {
               <h3 className="loan-sec"><span className="loan-sec-ic"><Icon name="calendar" size={16} /></span><span><small>1.</small> {t('Interest due on the old loan')}</span></h3>
             </div>
             <div className="loan-part">
-              <div className="form five six amt-row">
+              <div className="form five six seven amt-row">
                 <label><span className="lbl">{t('Interest from')}</span><input type="date" value={from || ''} readOnly tabIndex={-1} className="total-wt" title={t('Loan date, or where interest was last paid up to')} /></label>
                 <label><span className="lbl">{t('Renewal date *')}</span><input type="date" value={f.renewDate} min={loan?.loanDate} max={today()} onChange={setRenewDate} required disabled={!loan} /></label>
                 <label><span className="lbl">{t('No. of days')}</span><input value={loan ? days : ''} readOnly tabIndex={-1} className="total-wt" /></label>
@@ -193,7 +207,15 @@ export default function LoanRenewal() {
                 <label><span className="lbl">{t('Interest due (₹)')}</span><input value={loan ? inr(interest) : ''} readOnly tabIndex={-1} className="total-wt ic-due" /></label>
                 <label><span className="lbl" title={t('Change it if the customer pays a different amount')}>{t('Interest received (₹)')}</span>
                   <input value={paid} onChange={(e) => setF({ ...f, paid: money(e.target.value), paidTouched: true })} inputMode="decimal" disabled={!loan} /></label>
+                <label><span className="lbl" title={t('Part of the loan amount the customer pays back now; the new loan is for the rest')}>{t('Loan paid (₹)')}</span>
+                  <input value={f.loanPaid} onChange={(e) => setF({ ...f, ...withLoanPaid(money(e.target.value)) })} inputMode="decimal" placeholder="0" disabled={!loan} className={loanPaidBad ? 'bad' : ''} /></label>
               </div>
+              {loanPaidBad && <p className="hint">{t('Loan paid must be less than the loan amount. To pay it in full, use Loan Closure.')}</p>}
+              {extra > 0 && extraPay < oldP && diff <= 0 && (
+                <p className="hint rn-extra"><span>{t('{a} more than the interest due.', { a: inr(extra) })}</span>
+                  <button type="button" className="btn sm ghost-2" onClick={moveExtra}>{t('Take it off the loan')}</button></p>
+              )}
+              {loan && !loanPaidBad && diff < 0 && newP > 0 && <p className="hint">{t('Loan balance')}: {inr(oldP)} − {inr(-diff)} = <b>{inr(newP)}</b></p>}
               {loan && days === 0 && <p className="hint">{t('Interest is already paid up to the renewal date: nothing is due.')}</p>}
             </div>
 
@@ -206,7 +228,7 @@ export default function LoanRenewal() {
             </div>
             <div className="loan-part">
               <div className="form five six amt-row">
-                <label><span className="lbl">{t('New loan amount (₹) *')}</span><input value={f.principal} onChange={set('principal', money)} inputMode="decimal" required disabled={!loan} /></label>
+                <label><span className="lbl">{t('New loan amount (₹) *')}</span><input value={f.principal} onChange={setPrincipal} inputMode="decimal" required disabled={!loan} /></label>
                 <label><span className="lbl">{t('Interest % / month')}</span><input value={f.newRate} onChange={set('newRate', rateIn)} inputMode="decimal" placeholder="1.5" disabled={!loan} className={Number(f.newRate) > MAX_RATE ? 'bad' : ''} /></label>
                 <label><span className="lbl">{t('Redemption period')}</span>
                   <select value={f.redeemMonths} onChange={(e) => setPeriod(e.target.value)} disabled={!loan}>
