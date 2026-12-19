@@ -90,6 +90,8 @@ export default function CustomerForm() {
         } else {
           let d = await resizeImage(file, 1400, 'image/jpeg', 0.8);
           if (d.length > 850_000) d = await resizeImage(file, 1000, 'image/jpeg', 0.7);
+          // a sharper copy for reading the details only; the smaller one is what gets saved
+          pdfInfo.current.set(d, { ocrSrc: await resizeImage(file, 2400, 'image/jpeg', 0.92) });
           imgs.push(d);
         }
       }
