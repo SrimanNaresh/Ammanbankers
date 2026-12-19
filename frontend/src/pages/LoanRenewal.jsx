@@ -47,7 +47,6 @@ export default function LoanRenewal() {
   const [loan, setLoan] = useState(null);
   const [err, setErr] = useState('');
   const [f, setF] = useState(EMPTY);
-  const [newNo, setNewNo] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState(null); // the renewal just saved
@@ -77,12 +76,6 @@ export default function LoanRenewal() {
         newRate: newRate ? String(Math.min(Number(newRate), MAX_RATE)) : '', redeemMonths: months, dueDate: addMonths(today(), months) });
     }).catch((e) => setErr(e.message));
   }, [loanId]);
-  // the Loan No the new loan will get, for the renewal date
-  useEffect(() => {
-    if (!loan || !f.renewDate) return undefined;
-    const tm = setTimeout(() => api(`/renewals/next-no?date=${f.renewDate}`).then(setNewNo).catch(() => setNewNo(null)), 250);
-    return () => clearTimeout(tm);
-  }, [loan, f.renewDate]);
 
   const set = (k, fix) => (e) => setF({ ...f, [k]: fix ? fix(e.target.value) : e.target.value });
   const from = loan?.interestFrom;
@@ -111,7 +104,7 @@ export default function LoanRenewal() {
   const setPeriod = (m) => setF({ ...f, redeemMonths: m, dueDate: m ? addMonths(f.renewDate, m) : f.dueDate });
   const setRenewDate = (e) => { const v = e.target.value; setF({ ...f, renewDate: v, dueDate: f.redeemMonths ? addMonths(v, f.redeemMonths) : f.dueDate }); };
 
-  const reset = () => { setLoanId(null); setLoan(null); setF(EMPTY()); setNewNo(null); };
+  const reset = () => { setLoanId(null); setLoan(null); setF(EMPTY()); };
   const save = async (e) => {
     e.preventDefault();
     setError('');
@@ -123,7 +116,7 @@ export default function LoanRenewal() {
     if (loanPaidBad) return fail(t('Loan paid must be less than the loan amount. To pay it in full, use Loan Closure.'));
     if (!(newP > 0)) return fail(t('Enter the new loan amount'));
     if (f.dueDate && f.dueDate < f.renewDate) return fail(t('Redemption date must be on or after the renewal date'));
-    if (!window.confirm(t('Renew loan {old}? It will be closed as Renewed and a new loan {no} opened for {a}.', { old: loan.loanNo, no: newNo?.loanNo || '…', a: inr(newP) }))) { printAfter.current = false; return; }
+    if (!window.confirm(t('Renew loan {no} for {a}? The loan number stays the same.', { no: loan.loanNo, a: inr(newP) }))) { printAfter.current = false; return; }
     setBusy(true);
     try {
       const r = await api('/renewals', { method: 'POST', body: {
@@ -131,7 +124,7 @@ export default function LoanRenewal() {
         newPrincipal: newP, newRate: Number(f.newRate) || 0, redeemMonths: f.redeemMonths ? Number(f.redeemMonths) : null,
         dueDate: f.dueDate || null, remarks: f.remarks,
       } });
-      toast(t('Loan {old} renewed as loan {no}', { old: r.oldLoanNo, no: r.newLoanNo }));
+      toast(t('Loan {no} renewed', { no: r.newLoanNo }));
       if (r.warning) toast(t(r.warning), 'error');
       setDone({ ...r, net, customerName: loan.customerName });
       if (printAfter.current) printNew(r.newLoanId);
@@ -143,7 +136,7 @@ export default function LoanRenewal() {
 
   return (
     <>
-      <PageHeader title={t('Loan Renewal')} icon="calendar" subtitle={t('Collect the interest due, close the loan as Renewed and open a new loan for the same articles.')}>
+      <PageHeader title={t('Loan Renewal')} icon="calendar" subtitle={t('Collect the interest due and renew the loan for the same articles, with the same loan number.')}>
         {can('loans.list') && <Link className="btn light" to="/loans"><Icon name="list" size={16} /> {t('Loan List')}</Link>}
       </PageHeader>
       <form className="company" onSubmit={save}>
@@ -222,8 +215,8 @@ export default function LoanRenewal() {
             <div className="loan-sec-bar">
               <h3 className="loan-sec"><span className="loan-sec-ic"><Icon name="gem" size={16} /></span><span><small>2.</small> {t('New loan')}</span></h3>
               <div className="form loan-no">
-                <label><span>{t('Loan No')} <small className="muted-cell">({t('auto')})</small></span>
-                  <input value={loan ? newNo?.loanNo || '…' : ''} readOnly tabIndex={-1} className="total-wt" title={t('Given automatically when the loan is renewed')} /></label>
+                <label><span>{t('Loan No')} <small className="muted-cell">({t('same')})</small></span>
+                  <input value={loan?.loanNo || ''} readOnly tabIndex={-1} className="total-wt" title={t('The loan keeps its number when it is renewed')} /></label>
               </div>
             </div>
             <div className="loan-part">
@@ -268,7 +261,7 @@ export default function LoanRenewal() {
             {done && (
               <div className="sum-bar ic-done">
                 <span className="sum-ok"><Icon name="check" size={16} />
-                  {t('Loan {old} renewed as loan {no}.', { old: done.oldLoanNo, no: done.newLoanNo })}
+                  {t('Loan {no} renewed. The old entry is kept as {old}.', { no: done.newLoanNo, old: done.oldLoanNo })}
                   {done.receiptNo ? ` ${t('Interest receipt {r}: {a}.', { r: done.receiptNo, a: inr(done.interestPaid) })}` : ''}</span>
                 <button type="button" className="btn ghost-2" onClick={() => printNew(done.newLoanId)}><Icon name="file" size={16} /> {t('Print new receipt')}</button>
               </div>

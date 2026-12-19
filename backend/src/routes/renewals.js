@@ -3,11 +3,13 @@ import { getPool, sql } from '../db.js';
 import { requireAuth, requirePerm } from '../auth.js';
 import { rateFor, MAX_RATE } from './interestRates.js';
 import { payCols, interestFor } from './collections.js';
-import { ensureLoanNoTables, nextLoanNo } from '../loanNo.js';
+import { ensureLoanNoTables } from '../loanNo.js';
 import { loadLoanPhotos, saveLoanPhotos } from '../loanPhotos.js';
 
 // Loans -> Loan Renewal: the interest due on an open loan is collected, the loan is closed as "Renewed",
-// and a new loan is opened for the same customer and articles, with a new Loan No and today's date.
+// and a new loan is opened for the same customer and articles, with the renewal date as its loan date.
+// The renewed loan keeps the Loan No (AB-0102), so a renewal never uses up a number of the new loan series;
+// the old, closed entry is kept as AB-0102/R1, the next time AB-0102/R2 and so on.
 // The new loan amount can be higher (top-up given to the customer) or lower (part of the principal paid back).
 const r = Router();
 r.use(requireAuth);
@@ -76,15 +78,14 @@ r.get('/loans/:id(\\d+)', requirePerm('loans.renewal'), async (req, res, next) =
   } catch (e) { next(e); }
 });
 
-// GET /api/renewals/next-no?date= -> the Loan No the new loan will get (Configuration -> Loan No Settings)
-r.get('/next-no', requirePerm('loans.renewal'), async (req, res, next) => {
-  try {
-    const pool = await getPool();
-    await ensureCols(pool);
-    const n = await nextLoanNo(() => pool.request(), isDate(req.query.date) ? req.query.date : null);
-    res.json({ loanNo: n.loanNo, finYear: n.finYear, configured: n.seq != null });
-  } catch (e) { next(e); }
-});
+// The number the old entry gets when its loan is renewed: Loan No + "/R" + 1, 2, 3 ... (one more than the last one used)
+async function oldEntryNo(R, loanNo) {
+  const p = `${loanNo}/R`;
+  const { recordset } = await R().input('p', sql.NVarChar(30), p)
+    .query('SELECT LoanNo AS no FROM dbo.Loans WITH (UPDLOCK, HOLDLOCK) WHERE LEFT(LoanNo, LEN(@p)) = @p');
+  const used = recordset.map((x) => x.no.slice(p.length)).filter((x) => /^\d+$/.test(x)).map(Number);
+  return `${p}${Math.max(0, ...used) + 1}`;
+}
 
 // POST /api/renewals { loanId, renewDate, rate, interestPaid, mode, newPrincipal, newRate, redeemMonths, dueDate, remarks }
 r.post('/', requirePerm('loans.renewal', 'add'), async (req, res, next) => {
@@ -122,6 +123,10 @@ r.post('/', requirePerm('loans.renewal', 'add'), async (req, res, next) => {
     if (b.renewDate < ymd(old.LoanDate)) return fail(400, 'Renewal date cannot be before the loan date');
     if (b.renewDate > latest) return fail(400, 'Renewal date cannot be in the future');
 
+    const loanNo = old.LoanNo;
+    const oldNo = await oldEntryNo(R, loanNo);
+    if (oldNo.length > 20) return fail(400, 'This loan number is too long to renew (20 characters at most with /R1)'); // Loans.LoanNo is NVARCHAR(20)
+
     // 1. interest due on the old loan, from where it was last paid up to (or the loan date) up to the renewal date
     const from = ymd(old.paidTo) || ymd(old.LoanDate);
     const days = Math.max(0, dayDiff(from, b.renewDate));
@@ -140,17 +145,18 @@ r.post('/', requirePerm('loans.renewal', 'add'), async (req, res, next) => {
                 VALUES (@LoanId, @Amount, SYSDATETIME(), @Mode, 'Interest', @Rate, @From, @To, @Days, @Due, @ReceiptNo, @Remarks, @By)`);
     }
 
-    // 2. the new loan: same customer, weights and article count; new number, date, amount, rate and redemption date
-    const no = await nextLoanNo(R, b.renewDate, true);
+    // 2. the new loan: same Loan No, customer, weights and article count; new date, amount, rate and redemption date.
+    // Loan No is unique, so the old entry gives it up first.
+    await R().input('id', sql.Int, loanId).input('no', sql.NVarChar(20), oldNo).query('UPDATE dbo.Loans SET LoanNo = @no WHERE LoanId = @id');
     const ins = await R()
-      .input('LoanNo', sql.NVarChar(20), no.loanNo).input('CustomerId', sql.Int, old.CustomerId)
+      .input('LoanNo', sql.NVarChar(20), loanNo).input('CustomerId', sql.Int, old.CustomerId)
       .input('Principal', sql.Decimal(14, 2), newPrincipal).input('InterestRate', sql.Decimal(5, 2), newRate)
       .input('LoanDate', sql.Date, b.renewDate).input('DueDate', sql.Date, b.dueDate || null)
-      .input('Remarks', sql.NVarChar(250), clean(b.remarks, 250) ?? `Renewal of loan ${old.LoanNo}`)
+      .input('Remarks', sql.NVarChar(250), clean(b.remarks, 250) ?? `Renewal of loan ${oldNo}`)
       .input('GrossWeight', sql.Decimal(10, 3), old.GrossWeight).input('ItemCount', sql.Int, old.ItemCount)
       .input('ApproxValue', sql.Decimal(14, 2), old.ApproxValue).input('RedeemMonths', sql.Int, redeemMonths)
       .input('CreatedBy', sql.Int, req.user.id).input('From', sql.Int, loanId)
-      .input('fy', sql.NVarChar(7), no.seq != null ? no.finYear : null).input('seq', sql.Int, no.seq)
+      .input('fy', sql.NVarChar(7), old.FinYear).input('seq', sql.Int, old.LoanSeq)
       .query(`INSERT INTO dbo.Loans (LoanNo, CustomerId, Principal, InterestRate, LoanDate, DueDate, Status, Remarks,
                 GrossWeight, ItemCount, ApproxValue, RedeemMonths, CreatedBy, RenewedFromId, FinYear, LoanSeq)
               OUTPUT INSERTED.LoanId AS id
@@ -179,7 +185,7 @@ r.post('/', requirePerm('loans.renewal', 'add'), async (req, res, next) => {
     if (diff !== 0) {
       await R().input('LoanId', sql.Int, loanId).input('Amount', sql.Decimal(14, 2), Math.abs(diff)).input('Mode', sql.NVarChar(20), mode)
         .input('Kind', sql.NVarChar(20), diff < 0 ? 'Principal' : 'TopUp')
-        .input('Remarks', sql.NVarChar(250), `Renewal: new loan ${no.loanNo}`).input('By', sql.Int, req.user.id)
+        .input('Remarks', sql.NVarChar(250), `Renewal of loan ${loanNo}`).input('By', sql.Int, req.user.id)
         .query(`INSERT INTO dbo.Payments (LoanId, Amount, PaidOn, Mode, Kind, Remarks, CreatedBy)
                 VALUES (@LoanId, @Amount, SYSDATETIME(), @Mode, @Kind, @Remarks, @By)`);
     }
@@ -201,7 +207,7 @@ r.post('/', requirePerm('loans.renewal', 'add'), async (req, res, next) => {
       warning = 'Loan renewed, but the article photos could not be copied';
     }
     res.status(201).json({
-      oldLoanNo: old.LoanNo, newLoanId: newId, newLoanNo: no.loanNo, receiptNo, fromDate: from, toDate: b.renewDate, days,
+      loanNo, oldLoanNo: oldNo, newLoanId: newId, newLoanNo: loanNo, receiptNo, fromDate: from, toDate: b.renewDate, days,
       interest, interestPaid, principalPaid: diff < 0 ? -diff : 0, topUp: diff > 0 ? diff : 0, warning,
     });
   } catch (e) {
