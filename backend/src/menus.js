@@ -6,5 +6,5 @@ export const MENU_KEYS = [
   'collections.receive', 'collections.interest', 'collections.history',
   'billing.receipts', 'billing.daybook',
   'reports.outstanding', 'reports.overdue', 'reports.collection',
-  'config.users', 'config.access', 'config.company', 'config.interest', 'config.loanno', 'config.notify',
+  'config.users', 'config.access', 'config.company', 'config.interest', 'config.loanno', 'config.notify', 'config.notes',
 ];

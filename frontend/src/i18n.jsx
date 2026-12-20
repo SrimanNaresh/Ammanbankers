@@ -908,6 +908,23 @@ const TA = {
   'Rate not found': 'விகிதம் கிடைக்கவில்லை',
   '{r}% per month = {m} a month, {y} a year for every ₹1,00,000 ({ry}% a year).': 'மாதத்திற்கு {r}% = ஒவ்வொரு ₹1,00,000 க்கும் மாதம் {m}, ஆண்டுக்கு {y} (ஆண்டுக்கு {ry}%).',
   'For a loan, the rate for its type is used first, then the "All types" rate. Interest Collection uses the rate of the last collection on that loan when there is one.': 'ஒரு கடனுக்கு, அதன் வகைக்கான விகிதம் முதலில், பிறகு "அனைத்து வகைகள்" விகிதம் பயன்படுத்தப்படும். அந்தக் கடனுக்கு முந்தைய வசூல் இருந்தால், அதன் விகிதத்தை வட்டி வசூல் பயன்படுத்தும்.',
+  // Notes
+  'Notes': 'குறிப்புகள்',
+  'These points are printed on the pledge receipt, above the signatures.': 'இந்தக் குறிப்புகள் அடகு ரசீதில் கையொப்பங்களுக்கு மேலே அச்சிடப்படும்.',
+  'Add note': 'குறிப்பு சேர்',
+  'Edit note': 'குறிப்பைத் திருத்து',
+  'Update note': 'குறிப்பைப் புதுப்பி',
+  'Description *': 'விவரம் *',
+  'Description': 'விவரம்',
+  '{n} notes': '{n} குறிப்புகள்',
+  'No notes yet.': 'இன்னும் குறிப்புகள் இல்லை.',
+  'Note added': 'குறிப்பு சேர்க்கப்பட்டது',
+  'Note updated': 'குறிப்பு புதுப்பிக்கப்பட்டது',
+  'Note deleted': 'குறிப்பு நீக்கப்பட்டது',
+  'Note not found': 'குறிப்பு கிடைக்கவில்லை',
+  'Delete the note "{d}"?': '"{d}" குறிப்பை நீக்கவா?',
+  'Enter the description': 'விவரத்தை உள்ளிடவும்',
+  'Description can be at most 1000 characters': 'விவரம் அதிகபட்சம் 1000 எழுத்துகள் இருக்கலாம்',
 };
 
 const DICT = { en: {}, ta: TA };

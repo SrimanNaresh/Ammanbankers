@@ -18,6 +18,7 @@ import closureRoutes from './routes/closures.js';
 import reportRoutes from './routes/reports.js';
 import billingRoutes from './routes/billing.js';
 import notificationRoutes from './routes/notifications.js';
+import notesRoutes from './routes/notes.js';
 import whatsappRoutes from './routes/whatsapp.js';
 import { waResume } from './whatsapp.js';
 import { startNotifyJob } from './notifyJob.js';
@@ -57,6 +58,7 @@ app.use('/api/closures', closureRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/billing', billingRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/notes', notesRoutes);
 app.use('/api/whatsapp', whatsappRoutes);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 

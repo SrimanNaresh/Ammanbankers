@@ -32,6 +32,7 @@ export const MENU = [
     { key: 'config.interest', label: 'Interest Rates', to: '/config/interest' },
     { key: 'config.loanno', label: 'Loan No Settings', to: '/config/loan-no' },
     { key: 'config.notify', label: 'Notification', to: '/config/notification' },
+    { key: 'config.notes', label: 'Notes', to: '/config/notes' },
   ] },
 ];
 

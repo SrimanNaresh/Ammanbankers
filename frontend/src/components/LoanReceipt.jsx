@@ -53,16 +53,19 @@ export default function LoanReceipt({ data, company, wt }) {
         </div>
       </div>
 
-      <section className="rc-box">
-        <h4>{t('Pledger')}</h4>
+      <section className="rc-box rc-pledger-box">
+        {/* three columns: name, relation, mobile, ID | address, nominee | photo (as high as the heading and the lines) */}
         <div className="rc-pledger">
+        <h4>{t('Pledger')}</h4>
         <div className="rc-grid">
           <div><span>{t('Name')}</span><b>{c.customerName || '—'} {c.code && <small>({c.code})</small>}</b></div>
           <div><span>{t('Relation')}</span><b>{c.relationName ? `${c.relationType || ''} ${c.relationName}`.trim() : '—'}</b></div>
           <div><span>{t('Mobile')}</span><b>{c.mobile || '—'}</b></div>
           <div><span>{c.idProofType ? t(c.idProofType) : t('ID proof')}</span><b>{c.idProofNo ? fmtId(c.idProofType, c.idProofNo) : '—'}</b></div>
-          <div className="wide"><span>{t('Address')}</span><b>{addr || '—'}</b></div>
-          {c.nomineeName && <div className="wide"><span>{t('Nominee')}</span><b>{c.nomineeName}{c.nomineeRelation ? ` (${t(c.nomineeRelation)})` : ''}</b></div>}
+        </div>
+        <div className="rc-grid">
+          <div><span>{t('Address')}</span><b>{addr || '—'}</b></div>
+          {c.nomineeName && <div><span>{t('Nominee')}</span><b>{c.nomineeName}{c.nomineeRelation ? ` (${t(c.nomineeRelation)})` : ''}</b></div>}
         </div>
         {c.photo && <img className="rc-cust-photo" src={c.photo} alt={t('Pledger photo')} />}
         </div>
@@ -106,21 +109,27 @@ export default function LoanReceipt({ data, company, wt }) {
       </section>
 
       <section className="rc-box rc-amount">
+        {/* three columns: amount, in words (45%) | redemption period, date (20%) | remarks (35%) */}
         <div className="rc-grid">
-          <div><span>{t('Loan amount')}</span><b className="rc-big">{data.principal ? inr(data.principal) : '—'}</b></div>
-          <div><span>{t('Agreed redemption period')}</span><b>{data.redeemMonths ? t(Number(data.redeemMonths) === 1 ? '{n} month' : '{n} months', { n: data.redeemMonths }) : t('Custom date')}</b></div>
-          <div><span>{t('Agreed redemption date')}</span><b>{fmtDate(data.dueDate)}</b></div>
-          {data.words && <div className="wide"><span>{t('Amount in words')}</span><b>{data.words}</b></div>}
-          {data.remarks && <div className="wide"><span>{t('Remarks')}</span><b>{data.remarks}</b></div>}
+          <div className="rc-col">
+            <div><span>{t('Loan amount')}</span><b className="rc-big">{data.principal ? inr(data.principal) : '—'}</b></div>
+            {data.words && <div><span>{t('Amount in words')}</span><b>{data.words}</b></div>}
+          </div>
+          <div className="rc-col">
+            <div><span>{t('Agreed redemption period')}</span><b>{data.redeemMonths ? t(Number(data.redeemMonths) === 1 ? '{n} month' : '{n} months', { n: data.redeemMonths }) : t('Custom date')}</b></div>
+            <div><span>{t('Agreed redemption date')}</span><b>{fmtDate(data.dueDate)}</b></div>
+          </div>
+          <div className="rc-col">
+            {data.remarks && <div><span>{t('Remarks')}</span><b>{data.remarks}</b></div>}
+          </div>
         </div>
       </section>
 
       {hasAtt && (
         <section className="rc-box rc-att">
-          <h4>{t('Attachments')}</h4>
+          <h4>{t('Attachments')} <small>({t('Article photos')})</small></h4>
           {photos.length > 0 && (
             <div className="rc-att-group">
-              <h5>{t('Article photos')}</h5>
               <div className="rc-photos">
                 {photos.map((it) => <figure key={items.indexOf(it)}><img src={it.photo} alt="" /><figcaption>{items.indexOf(it) + 1}. {it.description}</figcaption></figure>)}
               </div>
@@ -130,6 +139,12 @@ export default function LoanReceipt({ data, company, wt }) {
       )}
 
       <p className="rc-note">{t('The articles above are received as pledge for the loan amount stated. Bring this receipt when redeeming.')}</p>
+      {co.notes?.length > 0 && (
+        <section className="rc-notes">
+          <h4>{t('Notes')}</h4>
+          <ol>{co.notes.map((n, i) => <li key={i}>{n}</li>)}</ol>
+        </section>
+      )}
       <footer className="rc-sign">
         <div><span />{t('Signature of pledger')}</div>
         <div><span />{t('For {name}', { name: co.companyName || 'Amman Bankers' })}</div>

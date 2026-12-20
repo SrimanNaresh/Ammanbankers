@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { getPool, sql } from '../db.js';
 import { requireAuth, requirePerm } from '../auth.js';
+import { receiptNotes } from './notes.js';
 
 const r = Router();
 const FIELDS = {
@@ -30,13 +31,15 @@ r.get('/brand', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-// Letterhead for printed receipts: any signed-in user (no Company Master permission needed)
+// Letterhead for printed receipts, with the points from Configuration -> Notes: any signed-in user (no Company Master or Notes permission needed)
 r.get('/letterhead', requireAuth, async (req, res, next) => {
   try {
     const pool = await getPool();
     await ensureCols(pool);
     res.setHeader('Cache-Control', 'private, no-cache');
-    res.json({ company: (await pool.request().query(SELECT)).recordset[0] || null });
+    const company = (await pool.request().query(SELECT)).recordset[0] || null;
+    if (company) company.notes = await receiptNotes(pool);
+    res.json({ company });
   } catch (e) { next(e); }
 });
 

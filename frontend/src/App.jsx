@@ -17,6 +17,7 @@ import LoanClosure from './pages/LoanClosure.jsx';
 import { OutstandingReport, OverdueReport, CollectionReport } from './pages/Reports.jsx';
 import { Receipts, DayBook } from './pages/Billing.jsx';
 import NotificationSettings from './pages/NotificationSettings.jsx';
+import Notes from './pages/Notes.jsx';
 import Layout from './components/Layout.jsx';
 import PwaPrompt from './components/PwaPrompt.jsx';
 import Icon from './components/Icon.jsx';
@@ -67,6 +68,7 @@ export default function App() {
           <Route path="/config/interest" element={<Guard k="config.interest"><InterestRates /></Guard>} />
           <Route path="/config/loan-no" element={<Guard k="config.loanno"><LoanNoSettings /></Guard>} />
           <Route path="/config/notification" element={<Guard k="config.notify"><NotificationSettings /></Guard>} />
+          <Route path="/config/notes" element={<Guard k="config.notes"><Notes /></Guard>} />
           <Route path="/config/company" element={<Guard k="config.company"><CompanyMaster /></Guard>} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

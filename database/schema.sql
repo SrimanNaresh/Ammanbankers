@@ -205,6 +205,15 @@ BEGIN
     (N'Gold rate', 5), (N'Offer', 6), (N'Meeting', 7), (N'Other', 8);
 END
 
+-- Configuration -> Notes: a list of notes, each one only a description
+IF OBJECT_ID('dbo.Notes', 'U') IS NULL
+CREATE TABLE dbo.Notes (
+  NoteId      INT IDENTITY(1,1) PRIMARY KEY,
+  Description NVARCHAR(1000) NOT NULL,
+  CreatedBy   INT NULL,
+  CreatedAt   DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+);
+
 -- Company Master -> WhatsApp: number used to send messages to customers, and whose number it is (Shop / Owner)
 IF COL_LENGTH('dbo.Company', 'WhatsAppNo') IS NULL ALTER TABLE dbo.Company ADD WhatsAppNo NVARCHAR(20) NULL;
 IF COL_LENGTH('dbo.Company', 'WhatsAppOwner') IS NULL ALTER TABLE dbo.Company ADD WhatsAppOwner NVARCHAR(10) NULL;
