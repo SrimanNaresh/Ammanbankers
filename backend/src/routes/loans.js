@@ -5,6 +5,7 @@ import { loadKyc } from '../kyc.js';
 import { saveLoanPhotos, replaceLoanPhotos, findLoanPhoto, loadLoanPhotos, photoBytes, photoDataUrl, removeLoanPhotoFiles, isArticlePhoto, MAX_LOAN_PHOTOS } from '../loanPhotos.js';
 import { loadArticles, addArticle, renameArticle, deleteArticle, typeList, cleanName, ArticleError } from '../articles.js';
 import { MAX_RATE } from './interestRates.js';
+import { payCols, GIVEN } from './collections.js';
 import { ensureLoanNoTables, nextLoanNo } from '../loanNo.js';
 
 const r = Router();
@@ -254,10 +255,12 @@ r.get('/:id(\\d+)', requirePerm(['loans.list', 'loans.new', 'loans.renewal']), a
   try {
     const pool = await getPool();
     const id = Number(req.params.id);
+    await payCols(pool);
     const cols = await itemCols(pool);
     const { recordset } = await pool.request().input('id', sql.Int, id).query(`
       SELECT l.LoanId AS id, l.LoanNo AS loanNo, l.LoanDate AS loanDate, l.DueDate AS dueDate, l.Status AS status,
              l.Principal AS principal, l.InterestRate AS interestRate, l.GrossWeight AS grossWeight, l.ItemCount AS itemCount,
+             ${GIVEN} - l.Principal AS partPaid,
              ${cols.loanStone ? 'l.StoneWt AS totalStone,' : ''}
              l.ApproxValue AS approxValue, l.RedeemMonths AS redeemMonths, l.Remarks AS remarks, l.CreatedAt AS createdAt,
              u.FullName AS createdByName,
@@ -361,10 +364,12 @@ r.put('/:id(\\d+)', requireAdmin, async (req, res, next) => {
   let tx;
   try {
     const pool = await getPool();
+    await payCols(pool);
     const cur = (await pool.request().input('id', sql.Int, id)
-      .query('SELECT CustomerId, Status FROM dbo.Loans WHERE LoanId = @id')).recordset[0];
+      .query(`SELECT l.CustomerId, l.Status, l.Principal, ${GIVEN} - l.Principal AS partPaid FROM dbo.Loans l WHERE l.LoanId = @id`)).recordset[0];
     if (!cur) return res.status(404).json({ error: 'Loan not found' });
     if (cur.Status !== 'Open') return res.status(400).json({ error: 'Only open loans can be edited' });
+    if (Number(cur.partPaid) > 0 && Number(cur.Principal) !== x.principal) return res.status(400).json({ error: 'The loan amount cannot be changed after a part payment' });
     if (x.customerId !== cur.CustomerId) {
       const cust = await pool.request().input('id', sql.Int, x.customerId).query('SELECT IsActive FROM dbo.Customers WHERE CustomerId = @id');
       if (!cust.recordset[0]) return res.status(400).json({ error: 'Customer not found' });

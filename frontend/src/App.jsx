@@ -10,6 +10,8 @@ import CustomerForm from './pages/CustomerForm.jsx';
 import LoanForm from './pages/LoanForm.jsx';
 import LoanList from './pages/LoanList.jsx';
 import InterestCollection from './pages/InterestCollection.jsx';
+import ReceivePayment from './pages/ReceivePayment.jsx';
+import PaymentHistory from './pages/PaymentHistory.jsx';
 import InterestRates from './pages/InterestRates.jsx';
 import LoanNoSettings from './pages/LoanNoSettings.jsx';
 import LoanRenewal from './pages/LoanRenewal.jsx';
@@ -63,6 +65,8 @@ export default function App() {
           <Route path="/loans" element={<Guard k="loans.list"><LoanList /></Guard>} />
           <Route path="/loans/:id/edit" element={<Guard k="loans.list"><LoanForm key="edit" /></Guard>} />
           <Route path="/collections/interest" element={<Guard k="collections.interest"><InterestCollection /></Guard>} />
+          <Route path="/collections/receive" element={<Guard k="collections.receive"><ReceivePayment /></Guard>} />
+          <Route path="/collections/history" element={<Guard k="collections.history"><PaymentHistory /></Guard>} />
           <Route path="/config/users" element={<Guard k="config.users"><UserMaster /></Guard>} />
           <Route path="/config/menu-access" element={<Guard k="config.access"><MenuAccess /></Guard>} />
           <Route path="/config/interest" element={<Guard k="config.interest"><InterestRates /></Guard>} />

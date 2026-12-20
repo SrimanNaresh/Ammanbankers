@@ -1377,6 +1377,30 @@ button.cav { cursor: zoom-in; }
 .rp-table .rp-art { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rp-table tfoot td { font-weight: 700; background: #f1f5f9; border-top: 2px solid #cbd5e1; white-space: nowrap; }
 .rp-table td.neg, .rp-table td.neg strong { color: #b91c1c; }
+/* Billing -> Receipts, loan wise: a row per loan that opens to its entries and receipts */
+.lw-row { cursor: pointer; }
+.lw-mob { display: block; }
+.rp-table .lw-row > td { padding-left: 8px; padding-right: 8px; }
+.lw-row.on td { background: #eff6ff; }
+.lw-tog { border: 0; background: none; padding: 2px; color: var(--blue); cursor: pointer; vertical-align: middle; line-height: 0; }
+.rp-table .lw-detail > td { background: #f8fafc; padding: 10px 14px 14px 34px; }
+.lw-detail h4 { margin: 10px 0 4px; font-size: 11.5px; letter-spacing: .05em; text-transform: uppercase; color: #64748b; }
+.lw-print { float: right; }
+.lw-art { margin: 0; white-space: normal; }
+.lw-art span { color: #64748b; }
+.lw-table { font-size: 13px; background: #fff; border: 1px solid #e2e8f0; }
+.lw-table th, .lw-table td { padding: 6px 10px; }
+.rp-table .lw-table th { padding: 6px 10px; }
+.lw-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; align-items: start; }
+.lw-sum dl { margin: 0; padding: 6px 12px; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; }
+.lw-sum dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
+.lw-sum dt { color: #64748b; }
+.lw-sum dd { margin: 0; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lw-sum .tot { border-top: 1px solid #cbd5e1; margin-top: 2px; padding-top: 6px; }
+.lw-sum .tot dt { color: #1e293b; font-weight: 700; }
+.lw-sum .tot dd { font-weight: 700; color: var(--blue); }
+.pay-sum { margin: 14px 0; }
+.lw-hint { margin: 6px 0 0; font-size: 12px; color: #64748b; white-space: normal; }
 .rp-month th.rp-in { background: #ecfdf5; color: #047857; }
 .rp-month th.rp-out { background: #fef2f2; color: #b91c1c; }
 .rp-month td.rp-n small { display: block; font-size: 11px; color: #94a3b8; font-weight: 400; }
@@ -1384,6 +1408,22 @@ button.cav { cursor: zoom-in; }
 /* printed report: A4 landscape, plain table */
 @page report { size: A4 landscape; margin: 10mm; }
 .print-root.report-print { page: report; font-size: 10.5px; color: #0f172a; }
+/* printed loan statement: A4 upright, compact */
+.print-root.loan-stmt { page: auto; font-size: 11.5px; }
+.loan-stmt h4 { margin: 10px 0 3px; font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: #475569; break-after: avoid; }
+.loan-stmt .ls-who { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 10px; margin-bottom: 6px; }
+.loan-stmt .ls-who span { display: block; font-size: 10.5px; color: #64748b; }
+.loan-stmt .lw-table { font-size: 11px; }
+.loan-stmt .lw-table th, .loan-stmt .lw-table td { padding: 3px 6px; }
+.loan-stmt .lw-table th { font-size: 10.5px; }
+.loan-stmt .lw-table .r { text-align: right; }
+.loan-stmt .lw-table tr { break-inside: avoid; }
+.loan-stmt .pill { background: none; padding: 0; color: inherit; font-size: inherit; }
+.loan-stmt .code { color: inherit; }
+.loan-stmt .lw-sum { grid-template-columns: repeat(3, 1fr); break-inside: avoid; }
+.loan-stmt .lw-sum dl { padding: 4px 8px; }
+.loan-stmt .lw-sum dl > div { padding: 2px 0; }
+.loan-stmt .lw-sum .tot dd { color: inherit; }
 .report-print .rp-head { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #0f172a; padding-bottom: 6px; margin-bottom: 8px; }
 .report-print .rp-head strong { font-size: 16px; display: block; }
 .report-print .rp-head small { display: block; color: #475569; }
@@ -1413,6 +1453,49 @@ button.cav { cursor: zoom-in; }
 .stat strong.neg, b.neg { color: #b91c1c; }
 /* printed receipt: top half of an A4 sheet */
 .pay-slip { width: 180mm; margin: 0 auto; padding: 6mm; border: 1px solid #334155; font-size: 12px; color: #0f172a; }
+.ps-rows { width: 100%; border-collapse: collapse; margin: 10px 0 4px; }
+.ps-rows th, .ps-rows td { border: 1px solid #334155; padding: 5px 8px; text-align: left; vertical-align: top; }
+.ps-rows th { font-size: 11px; font-weight: 600; color: #475569; background: #f1f5f9; }
+.ps-rows th:first-child { width: 24mm; }
+.ps-rows th.r { width: 34mm; }
+.ps-rows .r { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ps-rows small { display: block; color: #475569; }
+.ps-rows tfoot td { font-weight: 700; font-size: 14px; }
+.ps-rows tfoot .bal td { font-weight: 600; font-size: 12px; }
+.ph-modes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 13px; color: #64748b; }
+.ph-modes b { padding: 4px 10px; border: 1px solid #e2e8f0; border-radius: 999px; background: #f8fafc; color: #1e293b; }
+.ph-modes small { color: #64748b; font-weight: 500; }
+.ph-cust { border: 1px solid #e2e8f0; border-radius: 10px; margin-bottom: 12px; overflow: hidden; }
+.ph-cust > header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 10px 14px; background: #eff6ff; }
+.ph-cust > header.can { cursor: pointer; }
+.ph-cust > header strong { font-size: 15px; }
+.ph-cust > header small { color: #64748b; }
+.ph-cust > header small.code { color: var(--blue); }
+.ph-cust > header dl { display: flex; gap: 22px; margin: 0; }
+.ph-cust > header dl > div { text-align: right; }
+.ph-cust dt { font-size: 11.5px; color: #64748b; }
+.ph-cust dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ph-cust .tot dd { color: var(--blue); font-weight: 700; }
+.ph-loan { padding: 10px 14px 12px; border-top: 1px solid #e2e8f0; }
+.ph-loan-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-bottom: 8px; font-size: 13px; color: #64748b; }
+.ph-loan-head b { color: #1e293b; font-weight: 600; }
+.ph-loan tfoot small { font-weight: 500; color: #64748b; }
+.report-print .ph-cust { border-color: #94a3b8; border-radius: 0; margin-bottom: 8px; }
+.report-print .ph-cust > header { padding: 4px 8px; break-after: avoid; }
+.report-print .ph-cust > header strong { font-size: 12.5px; }
+.report-print .ph-cust > header dt { font-size: 9.5px; }
+.report-print .ph-cust .tot dd { color: inherit; }
+.report-print .ph-loan { padding: 4px 8px 6px; }
+.report-print .ph-loan-head { font-size: 10.5px; margin-bottom: 4px; break-after: avoid; }
+.ph-loan-head .btn { margin-left: auto; }
+.report-print .ph-loan .rp-table { font-size: 10.5px; }
+.report-print .ph-loan .rp-table th, .report-print .ph-loan .rp-table td { padding: 4px 6px; font-size: inherit; }
+.report-print .ph-loan tr { break-inside: avoid; }
+.report-print .ph-cust .code { color: inherit; }
+.rp-bar .ph-mode { width: auto; }
+.ph-total { margin: 8px 0 0; text-align: right; }
+.report-print .pill { background: none; padding: 0; color: inherit; font-size: inherit; }
+@media (min-width: 641px) { .loan-main .form.amt-row > .rp-remarks { grid-column: span 4; } }
 .ps-head { display: flex; gap: 10px; align-items: center; border-bottom: 1.5px solid #0f172a; padding-bottom: 6px; }
 .ps-head img { width: 48px; height: 48px; object-fit: contain; }
 .ps-head strong { display: block; font-size: 18px; }

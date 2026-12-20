@@ -18,6 +18,9 @@ const dayDiff = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(
 export const interestFor = (principal, rate, days) => Math.round((Number(principal) * Number(rate) / 100) * 12 / 365 * days);
 const MODES = ['Cash', 'UPI', 'Card', 'Bank transfer', 'Cheque'];
 
+// What was lent on loan `l`: a part payment (receipt PP…, Collections -> Receive Payment) lowers Loans.Principal, so it is added back
+export const GIVEN = `(l.Principal + ISNULL((SELECT SUM(pp.Amount) FROM dbo.Payments pp WHERE pp.LoanId = l.LoanId AND pp.ReceiptNo LIKE 'PP%'), 0))`;
+
 // Extra Payments columns, added on first use (also in database/schema.sql)
 let colsReady = false;
 export async function payCols(pool) {

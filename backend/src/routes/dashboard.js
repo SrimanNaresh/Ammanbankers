@@ -1,12 +1,14 @@
 import { Router } from 'express';
 import { getPool } from '../db.js';
 import { requireAuth, requirePerm } from '../auth.js';
+import { payCols, GIVEN } from './collections.js';
 
 const r = Router();
 
 r.get('/summary', requireAuth, requirePerm('dashboard'), async (req, res, next) => {
   try {
     const pool = await getPool();
+    await payCols(pool);
     const [stats, monthly, recent] = await Promise.all([
       pool.request().query(`
         SELECT
@@ -20,7 +22,7 @@ r.get('/summary', requireAuth, requirePerm('dashboard'), async (req, res, next) 
           (SELECT ISNULL(SUM(Amount),0) FROM dbo.Payments
              WHERE PaidOn >= DATEFROMPARTS(YEAR(GETDATE()), MONTH(GETDATE()), 1))         AS monthCollection,
           (SELECT COUNT(*) FROM dbo.Loans WHERE LoanDate = CAST(GETDATE() AS date))       AS loansToday,
-          (SELECT ISNULL(SUM(Principal),0) FROM dbo.Loans WHERE LoanDate = CAST(GETDATE() AS date)) AS disbursedToday,
+          (SELECT ISNULL(SUM(g.given),0) FROM (SELECT ${GIVEN} AS given FROM dbo.Loans l WHERE l.LoanDate = CAST(GETDATE() AS date)) g) AS disbursedToday,
           (SELECT COUNT(*) FROM dbo.Payments WHERE CAST(PaidOn AS date) = CAST(GETDATE() AS date)) AS paymentsToday,
           (SELECT COUNT(*) FROM dbo.Loans WHERE Status = 'Open' AND DueDate = CAST(GETDATE() AS date)) AS dueToday,
           (SELECT COUNT(*) FROM dbo.Loans WHERE Status = 'Closed'
@@ -28,8 +30,8 @@ r.get('/summary', requireAuth, requirePerm('dashboard'), async (req, res, next) 
                          AND CAST(p.PaidOn AS date) = CAST(GETDATE() AS date)))           AS closedToday`),
       pool.request().query(`
         SELECT FORMAT(m.d, 'MMM yy') AS label,
-               ISNULL((SELECT SUM(Principal) FROM dbo.Loans l
-                        WHERE l.LoanDate >= m.d AND l.LoanDate < DATEADD(month,1,m.d)),0) AS disbursed,
+               ISNULL((SELECT SUM(g.given) FROM (SELECT ${GIVEN} AS given FROM dbo.Loans l
+                        WHERE l.LoanDate >= m.d AND l.LoanDate < DATEADD(month,1,m.d)) g),0) AS disbursed,
                ISNULL((SELECT SUM(Amount) FROM dbo.Payments p
                         WHERE p.PaidOn >= m.d AND p.PaidOn < DATEADD(month,1,m.d)),0) AS collected
         FROM (SELECT DATEADD(month, -n, DATEFROMPARTS(YEAR(GETDATE()), MONTH(GETDATE()), 1)) AS d

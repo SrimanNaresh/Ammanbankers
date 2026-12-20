@@ -11,6 +11,7 @@ import companyRoutes from './routes/company.js';
 import customerRoutes from './routes/customers.js';
 import loanRoutes from './routes/loans.js';
 import collectionRoutes from './routes/collections.js';
+import paymentRoutes from './routes/payments.js';
 import interestRateRoutes from './routes/interestRates.js';
 import loanNoRoutes from './routes/loanNo.js';
 import renewalRoutes from './routes/renewals.js';
@@ -51,6 +52,7 @@ app.use('/api/company', companyRoutes);
 app.use('/api/customers', customerRoutes);
 app.use('/api/loans', loanRoutes);
 app.use('/api/collections', collectionRoutes);
+app.use('/api/collections', paymentRoutes); // Receive Payment, Payment History
 app.use('/api/interest-rates', interestRateRoutes);
 app.use('/api/loan-no', loanNoRoutes);
 app.use('/api/renewals', renewalRoutes);

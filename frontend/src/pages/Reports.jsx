@@ -25,8 +25,8 @@ export function downloadCsv(name, head, rows) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-// Print: the report table on A4 landscape with the shop's name on top
-export function ReportPrint({ title, sub, children, onDone }) {
+// Print: the report table on A4 landscape with the shop's name on top (className loan-stmt: A4 upright)
+export function ReportPrint({ title, sub, children, onDone, className = '' }) {
   const [company, setCompany] = useState(undefined);
   const done = useRef(onDone);
   done.current = onDone;
@@ -40,7 +40,7 @@ export function ReportPrint({ title, sub, children, onDone }) {
   }, [company]);
   const addr = company && [company.address, [company.city, company.pincode].filter(Boolean).join(' - ')].filter(Boolean).join(', ');
   return createPortal(
-    <div className="print-root report-print">
+    <div className={`print-root report-print ${className}`}>
       <div className="rp-head">
         <div><strong>{company?.companyName || 'Amman Bankers'}</strong>{addr && <small>{addr}</small>}</div>
         <div className="rp-title"><b>{title}</b><small>{sub}</small></div>

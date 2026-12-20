@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { getPool, sql } from '../db.js';
 import { requireAuth, requirePerm } from '../auth.js';
-import { payCols } from './collections.js';
+import { payCols, GIVEN } from './collections.js';
 import { rateFor } from './interestRates.js';
 
 // Reports: Outstanding (loans not yet closed on a date), Overdue (open loans past their redemption date)
@@ -29,17 +29,20 @@ async function ensureCols(pool) {
 
 // One row per loan with the interest due on @asOf. `where` picks the loans.
 const loanRows = (where) => `
-  SELECT l.LoanId AS id, l.LoanNo AS loanNo, l.LoanDate AS loanDate, l.DueDate AS dueDate, l.Principal AS principal,
+  SELECT l.LoanId AS id, l.LoanNo AS loanNo, l.LoanDate AS loanDate, l.DueDate AS dueDate, b.principal,
          l.GrossWeight AS grossWeight, l.ItemCount AS itemCount,
          c.CustomerName AS customerName, c.CustomerCode AS code, c.Mobile AS mobile, c.City AS city,
          p.paidTo, x.rate, x.days,
          (SELECT TOP 1 MetalType FROM dbo.LoanItems i WHERE i.LoanId = l.LoanId ORDER BY i.SortOrder) AS metalType,
-         CAST(ROUND(l.Principal * x.rate / 100 * 12 / 365 * x.days, 0) AS DECIMAL(14, 2)) AS interest,
+         CAST(ROUND(b.principal * x.rate / 100 * 12 / 365 * x.days, 0) AS DECIMAL(14, 2)) AS interest,
          CASE WHEN l.DueDate < @asOf THEN DATEDIFF(day, l.DueDate, @asOf) ELSE 0 END AS overdueDays,
          STUFF((SELECT ', ' + i.Description FROM dbo.LoanItems i WHERE i.LoanId = l.LoanId ORDER BY i.SortOrder
                 FOR XML PATH(''), TYPE).value('.', 'NVARCHAR(MAX)'), 1, 2, '') AS articles
   FROM dbo.Loans l
   JOIN dbo.Customers c ON c.CustomerId = l.CustomerId
+  -- the loan amount owed on @asOf: part payments received after it are added back
+  CROSS APPLY (SELECT l.Principal + ISNULL((SELECT SUM(pp.Amount) FROM dbo.Payments pp
+               WHERE pp.LoanId = l.LoanId AND pp.ReceiptNo LIKE 'PP%' AND CAST(pp.PaidOn AS date) > @asOf), 0) AS principal) b
   OUTER APPLY (SELECT MAX(pp.ToDate) AS paidTo FROM dbo.Payments pp
                WHERE pp.LoanId = l.LoanId AND pp.Kind = 'Interest' AND pp.ToDate <= @asOf) p
   OUTER APPLY (SELECT TOP 1 pp.InterestRate AS lastRate FROM dbo.Payments pp
@@ -125,8 +128,9 @@ r.get('/collection', requirePerm('reports.collection'), async (req, res, next) =
     const [pay, loans, years] = await Promise.all([
       R().query(`SELECT CONVERT(char(7), PaidOn, 23) AS m, Kind AS kind, COUNT(*) AS n, SUM(Amount) AS amt
                  FROM dbo.Payments WHERE CAST(PaidOn AS date) BETWEEN @from AND @to GROUP BY CONVERT(char(7), PaidOn, 23), Kind`),
-      R().query(`SELECT CONVERT(char(7), LoanDate, 23) AS m, CASE WHEN RenewedFromId IS NULL THEN 0 ELSE 1 END AS ren, COUNT(*) AS n, SUM(Principal) AS amt
-                 FROM dbo.Loans WHERE LoanDate BETWEEN @from AND @to GROUP BY CONVERT(char(7), LoanDate, 23), CASE WHEN RenewedFromId IS NULL THEN 0 ELSE 1 END`),
+      R().query(`SELECT g.m, g.ren, COUNT(*) AS n, SUM(g.given) AS amt
+                 FROM (SELECT CONVERT(char(7), l.LoanDate, 23) AS m, CASE WHEN l.RenewedFromId IS NULL THEN 0 ELSE 1 END AS ren, ${GIVEN} AS given
+                       FROM dbo.Loans l WHERE l.LoanDate BETWEEN @from AND @to) g GROUP BY g.m, g.ren`),
       pool.request().query(`SELECT MIN(LoanDate) AS first FROM dbo.Loans`),
     ]);
     const months = [];
@@ -178,7 +182,7 @@ r.get('/collection/month', requirePerm('reports.collection'), async (req, res, n
         FROM dbo.Payments p JOIN dbo.Loans l ON l.LoanId = p.LoanId JOIN dbo.Customers c ON c.CustomerId = l.CustomerId
         WHERE p.PaidOn >= @from AND p.PaidOn < DATEADD(month, 1, @from)
         UNION ALL
-        SELECT l.CreatedAt, l.LoanDate, CASE WHEN l.RenewedFromId IS NULL THEN 'Loan' ELSE 'Renewal' END, NULL, l.Principal,
+        SELECT l.CreatedAt, l.LoanDate, CASE WHEN l.RenewedFromId IS NULL THEN 'Loan' ELSE 'Renewal' END, NULL, ${GIVEN},
                NULL, l.LoanNo, c.CustomerName, c.CustomerCode
         FROM dbo.Loans l JOIN dbo.Customers c ON c.CustomerId = l.CustomerId
         WHERE l.LoanDate >= @from AND l.LoanDate < DATEADD(month, 1, @from)

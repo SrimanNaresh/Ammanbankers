@@ -12,9 +12,9 @@ export const MENU = [
     { key: 'loans.closure', label: 'Loan Closure', to: '/loans/closure' },
   ] },
   { label: 'Collections', icon: 'wallet', items: [
-    { key: 'collections.receive', label: 'Receive Payment' },
+    { key: 'collections.receive', label: 'Receive Payment', to: '/collections/receive' },
     { key: 'collections.interest', label: 'Interest Collection', to: '/collections/interest' },
-    { key: 'collections.history', label: 'Payment History' },
+    { key: 'collections.history', label: 'Payment History', to: '/collections/history' },
   ] },
   { label: 'Billing', icon: 'receipt', items: [
     { key: 'billing.receipts', label: 'Receipts', to: '/billing/receipts' },
